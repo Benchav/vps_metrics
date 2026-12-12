@@ -1,6 +1,6 @@
 import type { SystemMetrics } from '@vps-metrics/shared';
 
-type NavPanel = 'overview' | 'cpu' | 'memory' | 'disk' | 'network' | 'alerts';
+type NavPanel = 'overview' | 'cpu' | 'memory' | 'disk' | 'network' | 'projects' | 'alerts';
 
 interface Props {
   metrics: SystemMetrics;
@@ -146,6 +146,23 @@ export default function SidebarNav({ metrics, history, selected, onSelect }: Pro
         active={selected === 'network'}
         onClick={() => onSelect('network')}
       />
+
+      <div className="sidebar-section-label">Workloads</div>
+
+      <button
+        className={`nav-item${selected === 'projects' ? ' active' : ''}`}
+        onClick={() => onSelect('projects')}
+        style={{ borderLeftColor: selected === 'projects' ? 'var(--c-disk)' : 'transparent' }}
+      >
+        <div className="nav-item-top">
+          <span className="nav-item-label">
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--c-disk)', display: 'inline-block', boxShadow: selected === 'projects' ? '0 0 6px var(--c-disk-glow)' : 'none', flexShrink: 0 }} />
+            Projects
+          </span>
+          <span className="nav-item-value" style={{ color: selected === 'projects' ? 'var(--c-disk)' : undefined }}>Docker</span>
+        </div>
+        <span className="nav-item-sub">Containers &amp; resource usage</span>
+      </button>
 
       <div className="sidebar-section-label">System</div>
 

@@ -59,3 +59,52 @@ export interface SystemAlert {
   message: string;
   value: number;
 }
+
+export interface ContainerMetric {
+  id: string;
+  name: string;
+  project: string;
+  service: string;
+  image: string;
+  state: string;
+  status: string;
+  createdAt: string;
+  uptimeSeconds: number;
+  statsAvailable: boolean;
+  cpuPercent: number;
+  memoryUsed: number;
+  memoryLimit: number;
+  memoryPercent: number;
+  networkRxBytes: number;
+  networkTxBytes: number;
+  networkRxRate: number;
+  networkTxRate: number;
+  blockReadBytes: number;
+  blockWriteBytes: number;
+  blockReadRate: number;
+  blockWriteRate: number;
+}
+
+export interface ProjectMetric {
+  name: string;
+  containerCount: number;
+  statsAvailable: boolean;
+  cpuPercent: number;
+  memoryUsed: number;
+  memoryLimit: number;
+  networkRxRate: number;
+  networkTxRate: number;
+  blockReadRate: number;
+  blockWriteRate: number;
+  containers: ContainerMetric[];
+}
+
+export interface ProjectsSnapshot {
+  enabled: boolean;
+  available: boolean;
+  stale: boolean;
+  timestamp: string;
+  error?: string;
+  cpuCores: number;
+  projects: ProjectMetric[];
+}

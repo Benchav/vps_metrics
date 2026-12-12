@@ -18,6 +18,7 @@ El proyecto está dividido en dos partes principales usando un esquema de monore
 2. **Backend (`/backend`)**: Un servidor de **Node.js** con **Express** y **TypeScript**.
    - Lee las métricas directamente de `/proc` y `statfs` (sin subprocesos de shell ni `systeminformation`), reduciendo el consumo de CPU y evitando picos periódicos.
    - Solo recolecta métricas mientras hay clientes conectados, mediante un único intervalo global de 5 segundos.
+   - Opcionalmente consulta la API de Docker para el panel **Projects**, agrupando contenedores por proyecto de Coolify/Compose. Esa recolección es bajo demanda y está deshabilitada por defecto.
    - Envía los datos recolectados en tiempo real al frontend a través de **Socket.io** usando únicamente WebSockets.
    - Sirve los archivos estáticos generados por la compilación del frontend en entornos de producción.
 
@@ -32,8 +33,10 @@ vps_metrics/
 │   ├── src/
 │   │   ├── index.ts          # Punto de entrada del servidor
 │   │   ├── monitor.ts        # Ciclo de vida del muestreo (5 s, solo con clientes)
+│   │   ├── projects.ts       # Suscripción on-demand al panel Docker
 │   │   └── services/
 │   │       ├── hardware.service.ts  # Lectura nativa de /proc y statfs
+│   │       ├── docker.service.ts    # Docker Engine API (proyectos/contenedores)
 │   │       └── alert.engine.ts      # Evaluación de alertas
 │   ├── package.json          # Dependencias del backend
 │   └── tsconfig.json         # Configuración de TypeScript (Backend)
@@ -42,8 +45,12 @@ vps_metrics/
 │   ├── src/
 │   │   ├── App.tsx           # Componente principal del Dashboard
 │   │   ├── hooks/
-│   │   │   └── useMetrics.ts # Custom Hook para la lógica de WebSockets
-│   │   └── types.ts          # Definiciones de tipos compartidos
+│   │   │   ├── useMetrics.ts # Métricas de host en vivo
+│   │   │   └── useProjects.ts # Suscripción on-demand a proyectos Docker
+│   │   ├── components/
+│   │   │   └── ProjectsWidget.tsx
+│   │   └── lib/
+│   │       └── socket.ts     # Conexión Socket.IO compartida
 │   ├── package.json          # Dependencias del frontend
 │   ├── vite.config.ts        # Configuración de compilación de Vite
 │   └── tsconfig.json         # Configuración de TypeScript (Frontend)
@@ -120,6 +127,48 @@ docker run -d \
 ```
 
 El servidor expone `GET /health`, que responde `{"status":"ok"}` sin leer métricas del sistema. Configura ese endpoint como Healthcheck en Coolify (`http`, puerto `3012`, path `/health`).
+
+## Panel de Proyectos Docker (opcional)
+
+La pestaña **Projects** muestra CPU, RAM, red, disk I/O y estado de los contenedores
+Docker, agrupados por proyecto de Coolify (`coolify.projectName`), por proyecto
+Compose (`com.docker.compose.project`) o como `Standalone`.
+
+Está **deshabilitado por defecto**. Para activarlo:
+
+```env
+DOCKER_METRICS_ENABLED=true
+DOCKER_HOST=unix:///var/run/docker.sock
+PROJECTS_REFRESH_MS=15000
+PROJECTS_MAX_CONTAINERS=30
+# Opcionales:
+# PROJECTS_REQUEST_TIMEOUT_MS=2000
+# PROJECTS_LIST_CACHE_MS=60000
+```
+
+La recolección es bajo demanda:
+
+- Solo se consulta mientras la pestaña **Projects** está visible.
+- Si la pestaña se oculta o se cierra, el backend deja de consultar Docker.
+- Lista de contenedores cacheada 60 s; stats cacheados 15 s.
+- Máximo 4 peticiones concurrentes y timeout de 2 s.
+- No usa `docker stats`, `ps` ni subprocesos.
+- El intervalo de métricas generales (5 s) no se ve afectado.
+
+### Seguridad
+
+Montar `/var/run/docker.sock` con `:ro` **no hace que la API sea de solo lectura**:
+el socket permite operaciones de control sobre Docker. En producción se recomienda:
+
+1. Un proxy de socket que solo permita `GET /version`,
+   `GET /containers/json` y `GET /containers/{id}/stats`.
+2. Exponer el dashboard detrás de Cloudflare Access o autenticación equivalente.
+3. Configurar `DOCKER_HOST=tcp://docker-socket-proxy:2375` apuntando al proxy
+   interno, sin publicar su puerto.
+
+Si no se configura Docker, el resto del dashboard sigue funcionando y la pestaña
+muestra un aviso. Esta sección no lista procesos del host: muestra proyectos y
+contenedores Docker, que es el nivel correcto para un VPS con Coolify.
 
 ## Roadmap y Próximos Pasos
 

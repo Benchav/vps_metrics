@@ -11,9 +11,10 @@ import RamWidget from './components/RamWidget';
 import DiskWidget from './components/DiskWidget';
 import NetworkWidget from './components/NetworkWidget';
 import AlertsWidget from './components/AlertsWidget';
+import ProjectsWidget from './components/ProjectsWidget';
 import type { SystemMetrics } from '@vps-metrics/shared';
 
-type NavPanel = 'overview' | 'cpu' | 'memory' | 'disk' | 'network' | 'alerts';
+type NavPanel = 'overview' | 'cpu' | 'memory' | 'disk' | 'network' | 'projects' | 'alerts';
 
 // ── Mini summary card on overview ───────────────────────────
 const SummaryCard = memo(function SummaryCard({
@@ -212,6 +213,7 @@ export default function App() {
             {panel === 'memory'   && <RamWidget     memory={metrics.memory}   history={history} />}
             {panel === 'disk'     && <DiskWidget    disks={metrics.disks}     diskIO={metrics.diskIO} />}
             {panel === 'network'  && <NetworkWidget network={metrics.network} history={history} />}
+            {panel === 'projects' && <ProjectsWidget />}
             {panel === 'alerts'   && <AlertsWidget  alerts={metrics.alerts} />}
           </main>
         </div>

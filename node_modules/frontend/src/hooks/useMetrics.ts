@@ -1,12 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { toast } from 'sonner';
-import { io, Socket } from 'socket.io-client';
 import type { SystemMetrics } from '@vps-metrics/shared';
-
-// Connect to the backend
-const SOCKET_URL = import.meta.env.PROD 
-  ? '/' 
-  : 'http://localhost:3012';
+import { socket } from '../lib/socket';
 
 // 12 points x 5 s = 60 s, matching the chart labels.
 const MAX_HISTORY = 12;
@@ -20,28 +15,21 @@ export function useMetrics() {
   const lastAlertTime = useRef<number>(Date.now());
 
   useEffect(() => {
-    const socket: Socket = io(SOCKET_URL, {
-      transports: ['websocket'],
-      reconnection: true,
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
-      timeout: 10000,
-    });
+    setConnected(socket.connected);
 
-    socket.on('connect', () => {
+    const onConnect = () => {
       setConnected(true);
-    });
+    };
 
-    socket.on('connect_error', () => {
+    const onConnectError = () => {
       setConnected(false);
-    });
+    };
 
-    socket.on('disconnect', () => {
+    const onDisconnect = () => {
       setConnected(false);
-    });
+    };
 
-    socket.on('metrics_history', (data: SystemMetrics[]) => {
+    const onMetricsHistory = (data: SystemMetrics[]) => {
       const recent = data.slice(-MAX_HISTORY);
       setHistory(recent);
       if (recent.length > 0) {
@@ -51,18 +39,18 @@ export function useMetrics() {
           lastAlertTime.current = Math.max(...latest.alerts.map(a => new Date(a.timestamp).getTime()));
         }
       }
-    });
+    };
 
-    socket.on('metrics', (data: SystemMetrics) => {
+    const onMetrics = (data: SystemMetrics) => {
       setMetrics(data);
-      
+
       setServerVersion(prev => {
         if (prev && prev !== data.serverVersion) {
           setUpdateAvailable(true);
         }
         return prev || data.serverVersion;
       });
-      
+
       if (data.alerts && data.alerts.length > 0) {
         data.alerts.forEach(alert => {
           const alertTime = new Date(alert.timestamp).getTime();
@@ -88,11 +76,20 @@ export function useMetrics() {
         }
         return newHistory;
       });
-    });
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
+    socket.on('disconnect', onDisconnect);
+    socket.on('metrics_history', onMetricsHistory);
+    socket.on('metrics', onMetrics);
 
     return () => {
-      socket.removeAllListeners();
-      socket.disconnect();
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+      socket.off('disconnect', onDisconnect);
+      socket.off('metrics_history', onMetricsHistory);
+      socket.off('metrics', onMetrics);
     };
   }, []);
 

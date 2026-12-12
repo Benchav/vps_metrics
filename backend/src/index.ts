@@ -7,6 +7,7 @@ import { Server } from 'socket.io';
 import cors from 'cors';
 import path from 'path';
 import { getMetricsHistory, startMonitoring, stopMonitoring } from './monitor';
+import { registerProjectsSocket, stopProjectsMonitoring } from './projects';
 
 const app = express();
 app.use(cors());
@@ -56,6 +57,10 @@ io.on('connection', (socket) => {
   // multiple intervals.
   void startMonitoring(io);
 
+  // Docker projects are collected only while a client has the Projects tab
+  // open. No subscribers means no Docker API calls.
+  registerProjectsSocket(io, socket);
+
   socket.on('disconnect', () => {
     console.log(`[Socket] Client disconnected: ${socket.id}`);
 
@@ -80,6 +85,7 @@ const httpServer = server.listen(PORT, () => {
 const shutdown = () => {
   console.log('\n[System] SIGTERM/SIGINT received. Shutting down gracefully...');
   stopMonitoring();
+  stopProjectsMonitoring();
 
   io.close(() => {
     console.log('[System] Socket.IO server closed.');

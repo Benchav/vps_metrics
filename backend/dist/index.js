@@ -11,6 +11,7 @@ const socket_io_1 = require("socket.io");
 const cors_1 = __importDefault(require("cors"));
 const path_1 = __importDefault(require("path"));
 const monitor_1 = require("./monitor");
+const projects_1 = require("./projects");
 const app = (0, express_1.default)();
 app.use((0, cors_1.default)());
 // --- API Routes (must be declared BEFORE static middleware and SPA fallback) ---
@@ -49,6 +50,9 @@ io.on('connection', (socket) => {
     // The collector is global and idempotent; multiple tabs do not create
     // multiple intervals.
     void (0, monitor_1.startMonitoring)(io);
+    // Docker projects are collected only while a client has the Projects tab
+    // open. No subscribers means no Docker API calls.
+    (0, projects_1.registerProjectsSocket)(io, socket);
     socket.on('disconnect', () => {
         console.log(`[Socket] Client disconnected: ${socket.id}`);
         // The namespace socket is removed before this event, but Engine.IO
@@ -69,6 +73,7 @@ const httpServer = server.listen(PORT, () => {
 const shutdown = () => {
     console.log('\n[System] SIGTERM/SIGINT received. Shutting down gracefully...');
     (0, monitor_1.stopMonitoring)();
+    (0, projects_1.stopProjectsMonitoring)();
     io.close(() => {
         console.log('[System] Socket.IO server closed.');
     });
