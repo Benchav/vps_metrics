@@ -113,3 +113,42 @@ export interface ProjectsSnapshot {
   hostMemoryTotal: number;
   projects: ProjectMetric[];
 }
+
+export interface StorageContainerMetric {
+  id: string;
+  name: string;
+  project: string;
+  service: string;
+  image: string;
+  state: string;
+  status: string;
+  writableLayerBytes: number;
+  volumeBytes: number;
+  totalBytes: number;
+  bindMountCount: number;
+}
+
+export interface StorageProjectMetric {
+  name: string;
+  containerCount: number;
+  writableLayerBytes: number;
+  volumeBytes: number;
+  totalBytes: number;
+  bindMountCount: number;
+  containers: StorageContainerMetric[];
+}
+
+export interface ProjectsStorageSnapshot {
+  enabled: boolean;
+  available: boolean;
+  stale: boolean;
+  timestamp: string;
+  error?: string;
+  projects: StorageProjectMetric[];
+  docker: {
+    layersBytes: number;
+    buildCacheBytes: number;
+    volumesBytes: number;
+    containersWritableBytes: number;
+  };
+}

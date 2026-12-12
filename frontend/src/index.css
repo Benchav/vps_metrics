@@ -631,6 +631,79 @@ body {
   white-space: nowrap;
 }
 
+.projects-storage-section {
+  margin-top: 0.25rem;
+}
+
+.projects-storage-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 28px;
+  padding: 0 0.65rem;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.projects-storage-button:hover:not(:disabled) {
+  color: var(--c-disk);
+  border-color: rgba(163,113,247,0.35);
+  background: var(--c-disk-dim);
+}
+
+.projects-storage-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.projects-storage-info {
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius-md);
+  background: rgba(255,255,255,0.025);
+  border: 1px solid var(--panel-border);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.projects-storage-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0.2rem;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.projects-storage-summary {
+  margin: 0.9rem 0;
+}
+
+.projects-storage-table {
+  min-width: 720px;
+}
+
+.projects-storage-note {
+  margin-top: 0.75rem;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.projects-storage-refreshing {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
 .project-group-row:hover td {
   background: rgba(255,255,255,0.045);
 }

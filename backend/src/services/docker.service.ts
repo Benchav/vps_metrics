@@ -2,7 +2,14 @@ import http from 'http';
 import https from 'https';
 import os from 'os';
 import { existsSync } from 'fs';
-import type { ContainerMetric, ProjectMetric, ProjectsSnapshot } from '@vps-metrics/shared';
+import type {
+  ContainerMetric,
+  ProjectMetric,
+  ProjectsSnapshot,
+  ProjectsStorageSnapshot,
+  StorageContainerMetric,
+  StorageProjectMetric,
+} from '@vps-metrics/shared';
 
 const DEFAULT_DOCKER_HOST = process.platform === 'win32'
   ? 'npipe:////./pipe/docker_engine'
@@ -11,8 +18,11 @@ const DEFAULT_REFRESH_MS = 15000;
 const DEFAULT_MAX_CONTAINERS = 30;
 const DEFAULT_REQUEST_TIMEOUT_MS = 2000;
 const DEFAULT_LIST_CACHE_MS = 60000;
+const DEFAULT_STORAGE_TIMEOUT_MS = 60000;
+const DEFAULT_STORAGE_COOLDOWN_MS = 10000;
 const MAX_CONCURRENCY = 4;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_STORAGE_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 type ProjectsEnabledSetting = 'auto' | 'always' | 'never';
 
@@ -24,6 +34,8 @@ interface ProjectsConfig {
   maxContainers: number;
   requestTimeoutMs: number;
   listCacheMs: number;
+  storageTimeoutMs: number;
+  storageCooldownMs: number;
 }
 
 interface DockerContainer {
@@ -34,6 +46,37 @@ interface DockerContainer {
   Status?: string;
   Created?: number;
   Labels?: Record<string, string> | null;
+  Mounts?: DockerMount[] | null;
+}
+
+interface DockerMount {
+  Type?: string;
+  Name?: string;
+  Source?: string;
+  Destination?: string;
+}
+
+interface DockerStorageContainer {
+  Id?: string;
+  Names?: string[];
+  Image?: string;
+  State?: string;
+  Status?: string;
+  Labels?: Record<string, string> | null;
+  Mounts?: DockerMount[] | null;
+  SizeRw?: number;
+}
+
+interface DockerStorageVolume {
+  Name?: string;
+  UsageData?: { Size?: number; RefCount?: number } | null;
+}
+
+interface DockerStorageResponse {
+  LayersSize?: number;
+  Containers?: DockerStorageContainer[] | null;
+  Volumes?: DockerStorageVolume[] | null;
+  BuildCache?: Array<{ Size?: number }> | null;
 }
 
 interface DockerStats {
@@ -89,6 +132,8 @@ const config: ProjectsConfig = {
   maxContainers: clampInt(process.env.PROJECTS_MAX_CONTAINERS, DEFAULT_MAX_CONTAINERS, 1, 100),
   requestTimeoutMs: clampInt(process.env.PROJECTS_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS, 1000, 10000),
   listCacheMs: clampInt(process.env.PROJECTS_LIST_CACHE_MS, DEFAULT_LIST_CACHE_MS, 15000, 300000),
+  storageTimeoutMs: clampInt(process.env.PROJECTS_STORAGE_TIMEOUT_MS, DEFAULT_STORAGE_TIMEOUT_MS, 5000, 120000),
+  storageCooldownMs: clampInt(process.env.PROJECTS_STORAGE_COOLDOWN_MS, DEFAULT_STORAGE_COOLDOWN_MS, 2000, 60000),
 };
 
 let endpoint: DockerEndpoint | null = null;
@@ -104,6 +149,11 @@ let inFlight: Promise<ProjectsSnapshot> | null = null;
 let failureCount = 0;
 let nextAttemptAt = 0;
 let lastErrorLogAt = 0;
+
+let lastStorageSnapshot: ProjectsStorageSnapshot | null = null;
+let lastSuccessfulStorage: ProjectsStorageSnapshot | null = null;
+let storageInFlight: Promise<ProjectsStorageSnapshot> | null = null;
+let lastStorageAttemptAt = 0;
 
 const sampleState = new Map<string, ContainerSampleState>();
 const lastCpu = new Map<string, number>();
@@ -204,7 +254,12 @@ function stripIpv6Brackets(host: string): string {
   return host.replace(/^\[/, '').replace(/\]$/, '');
 }
 
-function requestJson<T>(target: DockerEndpoint, path: string, timeoutMs: number): Promise<T> {
+function requestJson<T>(
+  target: DockerEndpoint,
+  path: string,
+  timeoutMs: number,
+  maxBytes = MAX_RESPONSE_BYTES,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const isTcp = target.kind === 'tcp';
     const transport = isTcp && target.protocol === 'https' ? https : http;
@@ -230,7 +285,7 @@ function requestJson<T>(target: DockerEndpoint, path: string, timeoutMs: number)
 
       res.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > MAX_RESPONSE_BYTES) {
+        if (size > maxBytes) {
           req.destroy(new Error('Docker API response exceeded the size limit'));
           return;
         }
@@ -570,20 +625,55 @@ function buildProjects(containers: ContainerMetric[]): ProjectMetric[] {
   });
 }
 
-function disabledSnapshot(): ProjectsSnapshot {
-  const error = config.enabledSetting === 'never'
+function disabledMessage(): string {
+  return config.enabledSetting === 'never'
     ? 'Docker metrics are disabled by DOCKER_METRICS_ENABLED=false. Set it to auto (or remove it) to enable socket auto-detection.'
     : `Docker socket not detected (${config.dockerHost}). Mount /var/run/docker.sock in Coolify (read-only) and redeploy, or set DOCKER_HOST to enable Docker Projects automatically.`;
+}
 
+function disabledSnapshot(): ProjectsSnapshot {
   return {
     enabled: false,
     available: false,
     stale: false,
     timestamp: new Date().toISOString(),
-    error,
+    error: disabledMessage(),
     cpuCores: os.cpus().length,
     hostMemoryTotal: os.totalmem(),
     projects: [],
+  };
+}
+
+function emptyDockerUsage(): ProjectsStorageSnapshot['docker'] {
+  return {
+    layersBytes: 0,
+    buildCacheBytes: 0,
+    volumesBytes: 0,
+    containersWritableBytes: 0,
+  };
+}
+
+function disabledStorageSnapshot(): ProjectsStorageSnapshot {
+  return {
+    enabled: false,
+    available: false,
+    stale: false,
+    timestamp: new Date().toISOString(),
+    error: disabledMessage(),
+    projects: [],
+    docker: emptyDockerUsage(),
+  };
+}
+
+function storageErrorSnapshot(message: string): ProjectsStorageSnapshot {
+  return {
+    enabled: true,
+    available: false,
+    stale: Boolean(lastSuccessfulStorage),
+    timestamp: lastSuccessfulStorage?.timestamp ?? new Date().toISOString(),
+    error: message,
+    projects: lastSuccessfulStorage?.projects ?? [],
+    docker: lastSuccessfulStorage?.docker ?? emptyDockerUsage(),
   };
 }
 
@@ -598,6 +688,196 @@ function errorSnapshot(message: string): ProjectsSnapshot {
     hostMemoryTotal: os.totalmem(),
     projects: lastSuccessful?.projects ?? [],
   };
+}
+
+function safeBytes(value: unknown): number {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function buildStorageSnapshot(
+  data: DockerStorageResponse,
+  listedContainers: DockerContainer[],
+  at: number,
+): ProjectsStorageSnapshot {
+  const listedById = new Map<string, DockerContainer>();
+  for (const container of listedContainers) {
+    if (container.Id) listedById.set(container.Id, container);
+  }
+
+  const volumeSizes = new Map<string, number>();
+  for (const volume of data.Volumes ?? []) {
+    if (!volume.Name) continue;
+    volumeSizes.set(volume.Name, safeBytes(volume.UsageData?.Size));
+  }
+
+  const containers: StorageContainerMetric[] = [];
+  const containerVolumeNames = new Map<string, Set<string>>();
+
+  for (const raw of data.Containers ?? []) {
+    const id = raw.Id;
+    if (!id) continue;
+
+    const listed = listedById.get(id);
+    const rawLabels = raw.Labels ?? {};
+    const labels = Object.keys(rawLabels).length > 0 ? rawLabels : (listed?.Labels ?? {});
+    const rawMounts = raw.Mounts ?? [];
+    const mounts = rawMounts.length > 0 ? rawMounts : (listed?.Mounts ?? []);
+    const name = raw.Names?.[0]?.replace(/^\//, '')
+      || listed?.Names?.[0]?.replace(/^\//, '')
+      || id.slice(0, 12);
+    const project = labels['coolify.projectName'] || labels['com.docker.compose.project'] || 'Standalone';
+    const service = labels['coolify.serviceName'] || labels['com.docker.compose.service'] || name;
+
+    const volumeNames = new Set<string>();
+    let bindMountCount = 0;
+    for (const mount of mounts) {
+      if (mount.Type === 'volume' && mount.Name) volumeNames.add(mount.Name);
+      else if (mount.Type === 'bind') bindMountCount += 1;
+    }
+
+    let volumeBytes = 0;
+    for (const volumeName of volumeNames) {
+      volumeBytes += volumeSizes.get(volumeName) ?? 0;
+    }
+
+    const writableLayerBytes = safeBytes(raw.SizeRw);
+    const totalBytes = writableLayerBytes + volumeBytes;
+
+    containers.push({
+      id,
+      name,
+      project,
+      service,
+      image: raw.Image || listed?.Image || '',
+      state: raw.State || listed?.State || 'unknown',
+      status: raw.Status || listed?.Status || '',
+      writableLayerBytes,
+      volumeBytes,
+      totalBytes,
+      bindMountCount,
+    });
+    containerVolumeNames.set(id, volumeNames);
+  }
+
+  const projectMap = new Map<string, StorageProjectMetric>();
+  const projectVolumeNames = new Map<string, Set<string>>();
+
+  for (const container of containers) {
+    let project = projectMap.get(container.project);
+    if (!project) {
+      project = {
+        name: container.project,
+        containerCount: 0,
+        writableLayerBytes: 0,
+        volumeBytes: 0,
+        totalBytes: 0,
+        bindMountCount: 0,
+        containers: [],
+      };
+      projectMap.set(container.project, project);
+      projectVolumeNames.set(container.project, new Set());
+    }
+
+    project.containerCount += 1;
+    project.writableLayerBytes += container.writableLayerBytes;
+    project.bindMountCount += container.bindMountCount;
+
+    const uniqueVolumes = projectVolumeNames.get(container.project)!;
+    for (const volumeName of containerVolumeNames.get(container.id) ?? []) {
+      if (uniqueVolumes.has(volumeName)) continue;
+      uniqueVolumes.add(volumeName);
+      project.volumeBytes += volumeSizes.get(volumeName) ?? 0;
+    }
+
+    project.totalBytes = project.writableLayerBytes + project.volumeBytes;
+    project.containers.push(container);
+  }
+
+  const projects = [...projectMap.values()];
+  for (const project of projects) {
+    project.totalBytes = project.writableLayerBytes + project.volumeBytes;
+    project.containers.sort((a, b) => b.totalBytes - a.totalBytes);
+  }
+  projects.sort((a, b) => b.totalBytes - a.totalBytes);
+
+  const docker = {
+    layersBytes: safeBytes(data.LayersSize),
+    buildCacheBytes: (data.BuildCache ?? []).reduce((total, entry) => total + safeBytes(entry.Size), 0),
+    volumesBytes: [...volumeSizes.values()].reduce((total, size) => total + size, 0),
+    containersWritableBytes: containers.reduce((total, container) => total + container.writableLayerBytes, 0),
+  };
+
+  return {
+    enabled: true,
+    available: true,
+    stale: false,
+    timestamp: new Date(at).toISOString(),
+    projects,
+    docker,
+  };
+}
+
+async function collectProjectsStorage(): Promise<ProjectsStorageSnapshot> {
+  const at = Date.now();
+
+  try {
+    const target = getEndpoint();
+    const prefix = await getApiPrefix(target);
+    const [storageResult, listResult] = await Promise.allSettled([
+      requestJson<DockerStorageResponse>(
+        target,
+        `${prefix}/system/df`,
+        config.storageTimeoutMs,
+        MAX_STORAGE_RESPONSE_BYTES,
+      ),
+      requestJson<DockerContainer[]>(target, `${prefix}/containers/json?all=1`, config.requestTimeoutMs),
+    ]);
+
+    if (storageResult.status === 'rejected') {
+      throw storageResult.reason;
+    }
+
+    const listed = listResult.status === 'fulfilled' && Array.isArray(listResult.value)
+      ? listResult.value
+      : [];
+    const snapshot = buildStorageSnapshot(storageResult.value, listed, at);
+
+    lastSuccessfulStorage = snapshot;
+    lastStorageSnapshot = snapshot;
+    lastStorageAttemptAt = Date.now();
+    return snapshot;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Docker storage measurement failed';
+    console.error(`[Projects] Storage measurement error: ${message}`);
+
+    const snapshot = storageErrorSnapshot(message);
+    lastStorageSnapshot = snapshot;
+    lastStorageAttemptAt = Date.now();
+    return snapshot;
+  }
+}
+
+/**
+ * Storage is explicitly manual: callers should only invoke this from a user
+ * action. The result is cached; no timer calls this function.
+ */
+export async function getProjectsStorageSnapshot(): Promise<ProjectsStorageSnapshot> {
+  if (!config.enabled) return disabledStorageSnapshot();
+
+  if (storageInFlight) return storageInFlight;
+
+  // Protect Docker from repeated clicks. The cached result is returned without
+  // touching the daemon during the cooldown window.
+  if (lastStorageSnapshot && Date.now() - lastStorageAttemptAt < config.storageCooldownMs) {
+    return lastStorageSnapshot;
+  }
+
+  storageInFlight = collectProjectsStorage().finally(() => {
+    storageInFlight = null;
+  });
+
+  return storageInFlight;
 }
 
 function logDockerError(error: unknown): void {

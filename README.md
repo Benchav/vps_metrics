@@ -46,7 +46,8 @@ vps_metrics/
 │   │   ├── App.tsx           # Componente principal del Dashboard
 │   │   ├── hooks/
 │   │   │   ├── useMetrics.ts # Métricas de host en vivo
-│   │   │   └── useProjects.ts # Suscripción on-demand a proyectos Docker
+│   │   │   ├── useProjects.ts # Suscripción on-demand a proyectos Docker
+│   │   │   └── useProjectsStorage.ts # Medición manual de almacenamiento
 │   │   ├── components/
 │   │   │   └── ProjectsWidget.tsx
 │   │   └── lib/
@@ -172,6 +173,9 @@ La recolección es bajo demanda:
 - Los proyectos se muestran colapsados; al expandirlos aparecen sus contenedores.
 - CPU se muestra como % de un core y su equivalente del host. RAM muestra el % del host.
 - Disk I/O muestra `—` cuando Docker/cgroup no expone esa métrica, en lugar de un falso `0 B/s`.
+- El uso de almacenamiento por proyecto es **solo manual**: se mide al pulsar
+  “Measure storage”. No se ejecuta en el ciclo de 15 s ni al abrir la pestaña.
+  Incluye contenedores detenidos y volúmenes; los bind mounts no se miden.
 
 ### Seguridad
 
@@ -181,7 +185,8 @@ activa al detectar el socket, no lo montes en un panel público sin protegerlo.
 En producción se recomienda:
 
 1. Un proxy de socket que solo permita `GET /version`,
-   `GET /containers/json` y `GET /containers/{id}/stats`.
+   `GET /containers/json`, `GET /containers/{id}/stats` y `GET /system/df`
+   (este último solo se usa al pulsar “Measure storage”).
 2. Exponer el dashboard detrás de Cloudflare Access o autenticación equivalente.
 3. Configurar `DOCKER_HOST=tcp://docker-socket-proxy:2375` apuntando al proxy
    interno, sin publicar su puerto.

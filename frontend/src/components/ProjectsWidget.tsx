@@ -10,8 +10,14 @@ import {
   Network,
   RefreshCw,
 } from 'lucide-react';
-import type { ContainerMetric, ProjectMetric } from '@vps-metrics/shared';
+import type {
+  ContainerMetric,
+  ProjectMetric,
+  StorageContainerMetric,
+  StorageProjectMetric,
+} from '@vps-metrics/shared';
 import { useProjects } from '../hooks/useProjects';
+import { useProjectsStorage } from '../hooks/useProjectsStorage';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -223,6 +229,72 @@ function ProjectGroup({
   );
 }
 
+function StorageContainerRow({ container }: { container: StorageContainerMetric }) {
+  const displayName = container.service || container.name;
+  const nameDetail = container.name && container.name !== displayName ? shortContainerName(container.name) : '';
+  const subtitle = [nameDetail, container.image].filter(Boolean).join(' · ');
+  const notes = [
+    container.state,
+    container.bindMountCount > 0 ? `${container.bindMountCount} bind mount${container.bindMountCount === 1 ? '' : 's'} not measured` : '',
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <tr className="project-container-row">
+      <td>
+        <div className="projects-container-name" title={container.name}>{displayName}</div>
+        <div className="projects-container-meta" title={container.name}>{subtitle}</div>
+      </td>
+      <td><span className="projects-value">{formatBytes(container.writableLayerBytes)}</span></td>
+      <td><span className="projects-value">{formatBytes(container.volumeBytes)}</span></td>
+      <td><span className="projects-value" style={{ color: 'var(--c-disk)' }}>{formatBytes(container.totalBytes)}</span></td>
+      <td><div className="projects-container-meta">{notes}</div></td>
+    </tr>
+  );
+}
+
+function StorageProjectGroup({
+  project,
+  expanded,
+  onToggle,
+}: {
+  project: StorageProjectMetric;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr className="project-group-row">
+        <td>
+          <button
+            type="button"
+            className="projects-project-toggle"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            title={expanded ? 'Collapse storage details' : 'Expand storage details'}
+          >
+            {expanded ? <ChevronDown size={14} className="projects-caret" /> : <ChevronRight size={14} className="projects-caret" />}
+            <span className="projects-project-name">{project.name}</span>
+            <span className="projects-count">{project.containerCount} container{project.containerCount === 1 ? '' : 's'}</span>
+          </button>
+        </td>
+        <td><span className="projects-value">{formatBytes(project.writableLayerBytes)}</span></td>
+        <td><span className="projects-value">{formatBytes(project.volumeBytes)}</span></td>
+        <td><span className="projects-value" style={{ color: 'var(--c-disk)' }}>{formatBytes(project.totalBytes)}</span></td>
+        <td>
+          <div className="projects-container-meta">
+            {project.bindMountCount > 0
+              ? `${project.bindMountCount} bind mount${project.bindMountCount === 1 ? '' : 's'} not measured`
+              : 'Writable + volumes'}
+          </div>
+        </td>
+      </tr>
+      {expanded && project.containers.map((container) => (
+        <StorageContainerRow key={container.id} container={container} />
+      ))}
+    </>
+  );
+}
+
 function EmptyState({
   tone,
   title,
@@ -245,6 +317,12 @@ function EmptyState({
 
 export default memo(function ProjectsWidget() {
   const { snapshot, loading, connected, refresh } = useProjects();
+  const {
+    snapshot: storageSnapshot,
+    loading: storageLoading,
+    connected: storageConnected,
+    measure: measureStorage,
+  } = useProjectsStorage();
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
 
   const projects = snapshot?.projects ?? [];
@@ -414,6 +492,125 @@ export default memo(function ProjectsWidget() {
 
           <div className="projects-footer-note">
             Only running containers are shown. Click a project to expand its containers. “—” means Docker/cgroup did not expose that metric. Collection pauses when this tab is not visible.
+          </div>
+
+          <div className="detail-section projects-storage-section">
+            <div className="detail-section-title projects-section-title">
+              <span>Storage usage</span>
+              <div className="projects-section-controls">
+                {storageSnapshot?.stale && (
+                  <span className="info-pill" style={{ color: 'var(--warning)' }}>stale</span>
+                )}
+                <span className="projects-note">
+                  {storageSnapshot
+                    ? `Measured ${formatUpdated(storageSnapshot.timestamp)}`
+                    : 'Manual measurement only'}
+                </span>
+                <button
+                  type="button"
+                  className="projects-storage-button"
+                  onClick={measureStorage}
+                  disabled={!storageConnected || storageLoading}
+                >
+                  {storageLoading
+                    ? <RefreshCw size={14} className="projects-spin" />
+                    : <HardDrive size={14} />}
+                  {storageLoading ? 'Measuring…' : storageSnapshot ? 'Measure again' : 'Measure storage'}
+                </button>
+              </div>
+            </div>
+
+            {!storageSnapshot && !storageLoading && (
+              <div className="projects-storage-info">
+                Storage is measured only when you click. It reads Docker disk usage and can take several seconds. It does not run automatically.
+              </div>
+            )}
+
+            {storageLoading && !storageSnapshot && (
+              <div className="projects-storage-loading">
+                <RefreshCw size={16} className="projects-spin" />
+                <span>Measuring Docker disk usage… this can take a few seconds.</span>
+              </div>
+            )}
+
+            {storageSnapshot?.error && storageSnapshot.projects.length === 0 && !storageLoading && (
+              <EmptyState
+                tone="warning"
+                title="Storage measurement failed"
+                message={storageSnapshot.error}
+              />
+            )}
+
+            {storageSnapshot?.error && storageSnapshot.projects.length > 0 && (
+              <div className="projects-warning">
+                <AlertTriangle size={16} />
+                <span>
+                  {storageSnapshot.error}
+                  {!storageSnapshot.available ? ' Showing the last measurement.' : ''}
+                </span>
+              </div>
+            )}
+
+            {storageSnapshot && (storageSnapshot.available || storageSnapshot.projects.length > 0) && (
+              <>
+                <div className="detail-stat-row projects-storage-summary">
+                  <div className="detail-stat">
+                    <div className="detail-stat-label">Docker layers</div>
+                    <div className="detail-stat-value">{formatBytes(storageSnapshot.docker.layersBytes)}</div>
+                  </div>
+                  <div className="detail-stat">
+                    <div className="detail-stat-label">Build cache</div>
+                    <div className="detail-stat-value">{formatBytes(storageSnapshot.docker.buildCacheBytes)}</div>
+                  </div>
+                  <div className="detail-stat">
+                    <div className="detail-stat-label">Volumes</div>
+                    <div className="detail-stat-value">{formatBytes(storageSnapshot.docker.volumesBytes)}</div>
+                  </div>
+                  <div className="detail-stat">
+                    <div className="detail-stat-label">Containers RW</div>
+                    <div className="detail-stat-value">{formatBytes(storageSnapshot.docker.containersWritableBytes)}</div>
+                  </div>
+                </div>
+
+                {storageSnapshot.projects.length === 0 ? (
+                  <div className="projects-no-data">No containers or volumes found in Docker.</div>
+                ) : (
+                  <div className="projects-table-wrap">
+                    <table className="projects-table projects-storage-table">
+                      <thead>
+                        <tr>
+                          <th>Project / Container</th>
+                          <th>Writable layer</th>
+                          <th>Volumes</th>
+                          <th>Total</th>
+                          <th>Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {storageSnapshot.projects.map((project) => (
+                          <StorageProjectGroup
+                            key={project.name}
+                            project={project}
+                            expanded={expandedProjects.has(project.name)}
+                            onToggle={() => toggleProject(project.name)}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="projects-storage-note">
+                  Includes stopped containers. Bind mounts are not measured. Shared volumes are counted once per project.
+                </div>
+              </>
+            )}
+
+            {storageLoading && storageSnapshot && (
+              <div className="projects-storage-refreshing">
+                <RefreshCw size={13} className="projects-spin" /> Measuring storage again…
+              </div>
+            )}
           </div>
         </>
       )}

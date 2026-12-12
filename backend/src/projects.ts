@@ -1,9 +1,10 @@
 import type { Server, Socket } from 'socket.io';
-import type { ProjectsSnapshot } from '@vps-metrics/shared';
+import type { ProjectsSnapshot, ProjectsStorageSnapshot } from '@vps-metrics/shared';
 import {
   describeDockerHost,
   getProjectsConfig,
   getProjectsSnapshot,
+  getProjectsStorageSnapshot,
   isProjectsEnabled,
 } from './services/docker.service';
 
@@ -11,6 +12,8 @@ const subscribers = new Set<string>();
 
 let timer: NodeJS.Timeout | null = null;
 let currentSnapshot: ProjectsSnapshot | null = null;
+let currentStorageSnapshot: ProjectsStorageSnapshot | null = null;
+let storageRefreshing = false;
 let loggedEnabled = false;
 let lastManualRefreshAt = 0;
 
@@ -69,9 +72,44 @@ export function subscribeProjects(io: Server, socket: Socket): void {
   if (currentSnapshot) {
     socket.emit('projects', currentSnapshot);
   }
+  if (currentStorageSnapshot) {
+    socket.emit('projects_storage', currentStorageSnapshot);
+  }
+  if (storageRefreshing) {
+    socket.emit('projects_storage_status', { measuring: true });
+  }
 
   void pushSnapshot(io, socket);
   ensureTimer(io);
+}
+
+function getCachedStorage(socket: Socket): void {
+  // Cached read only: this never touches Docker and is safe even if the
+  // subscribe packet and this packet race each other.
+  if (currentStorageSnapshot) {
+    socket.emit('projects_storage', currentStorageSnapshot);
+  }
+  if (storageRefreshing) {
+    socket.emit('projects_storage_status', { measuring: true });
+  }
+}
+
+async function refreshStorage(io: Server, socket: Socket): Promise<void> {
+  if (!subscribers.has(socket.id) || storageRefreshing) return;
+
+  storageRefreshing = true;
+  io.to('projects').emit('projects_storage_status', { measuring: true });
+
+  try {
+    const snapshot = await getProjectsStorageSnapshot();
+    currentStorageSnapshot = snapshot;
+    io.to('projects').emit('projects_storage', snapshot);
+  } catch (error) {
+    console.error('[Projects] Failed to measure storage:', error);
+  } finally {
+    storageRefreshing = false;
+    io.to('projects').emit('projects_storage_status', { measuring: false });
+  }
 }
 
 export function unsubscribeProjects(socket: Socket): void {
@@ -102,6 +140,10 @@ export function registerProjectsSocket(io: Server, socket: Socket): void {
   socket.on('projects_subscribe', () => subscribeProjects(io, socket));
   socket.on('projects_unsubscribe', () => unsubscribeProjects(socket));
   socket.on('projects_refresh', () => refreshProjects(io, socket));
+  socket.on('projects_storage_get', () => getCachedStorage(socket));
+  socket.on('projects_storage_refresh', () => {
+    void refreshStorage(io, socket);
+  });
   socket.on('disconnect', () => removeProjectsSubscriber(socket));
 }
 
