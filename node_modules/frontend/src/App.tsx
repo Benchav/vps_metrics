@@ -168,7 +168,7 @@ export default function App() {
           )}
           {metrics && (
             <span className="mono text-muted" style={{ fontSize: '0.75rem' }}>
-              {metrics.os.distro} {metrics.os.release}
+              Container: {metrics.os.distro} {metrics.os.release}
             </span>
           )}
           <div className={`status-badge ${connected ? '' : 'disconnected'}`}>

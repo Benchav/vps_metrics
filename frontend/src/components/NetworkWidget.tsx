@@ -44,7 +44,7 @@ export default memo(function NetworkWidget({ network, history }: Props) {
         <div className="detail-header">
           <div className="detail-header-left">
             <div className="detail-header-icon" style={{ '--detail-color': 'var(--c-net)', '--detail-dim': 'var(--c-net-dim)' } as any}><Wifi size={18} /></div>
-            <div><div className="detail-header-title">Network</div></div>
+            <div><div className="detail-header-title">Container Network</div></div>
           </div>
         </div>
         <div className="detail-section" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
@@ -68,7 +68,7 @@ export default memo(function NetworkWidget({ network, history }: Props) {
         <div className="detail-header-left">
           <div className="detail-header-icon"><Wifi size={18} /></div>
           <div>
-            <div className="detail-header-title">Network</div>
+            <div className="detail-header-title">Container Network</div>
             <div className="detail-header-subtitle">{network.interface}</div>
           </div>
         </div>

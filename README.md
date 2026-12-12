@@ -55,6 +55,16 @@ vps_metrics/
 
 ---
 
+## Alcance y Precisión de las Métricas
+
+- **CPU, RAM y Disk I/O**: se leen del kernel del host (`/proc/stat`, `/proc/meminfo`, `/proc/diskstats`). En Docker muestran el host completo, salvo que el entorno use LXCFS.
+- **Red**: se lee del network namespace del contenedor (`/proc/net/dev`). No representa el tráfico total del host. Para monitorear la red del host se necesita `network_mode: host` o un exporter ejecutándose en el host.
+- **OS**: `distro` y `release` corresponden a la imagen del contenedor (`/etc/os-release`); el uptime sí es el del kernel host.
+- **Discos**: se muestran los filesystems visibles dentro del contenedor, con fallback al overlay raíz. El porcentaje usa la misma fórmula que `df` (`used / (used + bavail)`). El I/O excluye particiones, `dm-*` y `md*` para no duplicar operaciones de dispositivos apilados.
+- **Frecuencia**: 5 segundos por muestra y 60 segundos de historial en memoria. Es un panel operativo en vivo, no una plataforma de métricas históricas; para retención, alertas y multi-host se recomienda Prometheus/Netdata/Zabbix.
+
+---
+
 ## Configuración y Desarrollo Local
 
 ### Pre-requisitos

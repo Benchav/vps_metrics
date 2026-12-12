@@ -54,9 +54,11 @@ const IGNORED_FS_TYPES = new Set([
   'efivarfs',
 ]);
 
-// Whole block devices only (partitions are excluded to avoid double counting).
-const WHOLE_DISK_RE = /^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme\d+n\d+|mmcblk\d+|md\d+)$/;
-const EXCLUDED_DISK_RE = /^(loop|ram|fd|sr|dm-|zram|nbd)/;
+// Whole physical block devices only. Partitions, device-mapper and md RAID
+// devices are excluded: md/dm expose stacked I/O on top of the physical disks,
+// so summing both would count the same operation twice.
+const WHOLE_DISK_RE = /^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme\d+n\d+|mmcblk\d+)$/;
+const EXCLUDED_DISK_RE = /^(loop|ram|fd|sr|dm-|zram|nbd|md)/;
 
 interface CpuTimes {
   user: number;
@@ -355,19 +357,26 @@ async function diskFromMount(entry: MountEntry): Promise<HardwareMetrics['disks'
     const blockSize = Number(stats.bsize);
     const blocks = Number(stats.blocks);
     const freeBlocks = Number(stats.bfree);
+    const availableBlocks = Number(stats.bavail);
+    const usableFreeBlocks = Number.isFinite(availableBlocks) ? availableBlocks : freeBlocks;
 
     if (!Number.isFinite(blockSize) || !Number.isFinite(blocks) || blocks <= 0) return null;
 
     const size = blockSize * blocks;
     const free = blockSize * freeBlocks;
     const used = Math.max(0, size - free);
+    const available = Math.max(0, blockSize * usableFreeBlocks);
+
+    // Match df's Use%: used / (used + available for unprivileged users).
+    // Using used / size under-reports filesystems with reserved blocks (ext4).
+    const percentageBase = used + available;
 
     return {
       fs: entry.fs,
       type: entry.type,
       size,
       used,
-      usePercentage: size > 0 ? clampPercentage((used / size) * 100) : 0,
+      usePercentage: percentageBase > 0 ? clampPercentage((used / percentageBase) * 100) : 0,
     };
   } catch {
     return null;
@@ -531,6 +540,12 @@ function parseNetworkInterface(text: string, iface: string | null): { iface: str
   return firstNonLoopback;
 }
 
+/**
+ * /proc/net/dev is scoped to the network namespace of the process. Inside
+ * Docker this is the container's interface (usually eth0), not the host's
+ * physical interfaces. Use host networking or a host-level exporter if
+ * host-wide traffic is required.
+ */
 function computeNetwork(text: string, routeText: string, at: number): HardwareMetrics['network'] {
   if (!text) return null;
 
@@ -561,6 +576,10 @@ function computeNetwork(text: string, routeText: string, at: number): HardwareMe
   };
 }
 
+/**
+ * In Docker this returns the container image's OS, not the host distro.
+ * The uptime returned in getHardwareMetrics() is the host kernel uptime.
+ */
 async function getOsInfo(): Promise<OsInfo> {
   if (osInfoCache) return osInfoCache;
 

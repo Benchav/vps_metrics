@@ -49,7 +49,7 @@ export default function SystemWidget({ os, network }: Props) {
           </div>
           <div>
             <div style={rowStyle}>
-              <span style={labelStyle}>OS</span>
+              <span style={labelStyle}>Container OS</span>
               <span style={valueStyle}>{os.distro} {os.release}</span>
             </div>
             <div style={rowStyle}>
@@ -71,7 +71,7 @@ export default function SystemWidget({ os, network }: Props) {
           <div>
             <div className="panel-title" style={{ marginBottom: '0.75rem' }}>
               <Wifi size={13} />
-              Network · <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 400, fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '0.2rem' }}>{network.interface}</span>
+              Container Network · <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 400, fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '0.2rem' }}>{network.interface}</span>
             </div>
             <div>
               <div style={rowStyle}>
