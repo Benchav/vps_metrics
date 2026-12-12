@@ -1,58 +1,91 @@
-# Roadmap de Integraciones Profesionales (Senior)
+# Roadmap de integraciones
 
-Este documento detalla las integraciones y mejoras arquitectónicas recomendadas para elevar el proyecto de monitoreo de VPS a un estándar empresarial. Estas propuestas están pensadas para implementarse a futuro, cuando el proyecto requiera mayor escalabilidad, seguridad y observabilidad.
+Este documento describe las mejoras recomendadas para llevar el proyecto de monitoreo de VPS a un estándar de producción más completo. Las propuestas están orientadas a escalabilidad, seguridad, observabilidad y mantenimiento.
 
----
+## Estado actual
 
-## 1. Seguridad y Autenticación
-Dado que el panel expone información crítica de infraestructura, proteger el acceso es fundamental.
+Implementado:
 
-*   **Autenticación JWT / OAuth:** 
-    *   Implementar un sistema de login (ej. Auth0, o JWT manual con Node.js).
-    *   El backend debe validar el token antes de permitir la conexión por WebSocket (`socket.io` middleware).
-*   **HTTPS y Proxy Inverso:**
-    *   Configurar Nginx frente a la aplicación para manejar los certificados SSL (Let's Encrypt).
-    *   Asegurar que el tráfico WebSocket viaje por protocolos seguros (`wss://`).
-*   **Hardening del Backend:**
-    *   Integrar **Helmet.js** para asegurar las cabeceras HTTP.
-    *   Integrar **express-rate-limit** para prevenir ataques de denegación de servicio (DDoS) o fuerza bruta en el endpoint de login.
+- Métricas de host nativas desde `/proc` y `statfs`.
+- Recolección solo con clientes conectados.
+- WebSockets exclusivos y keepalive para proxies.
+- Endpoint ligero `/health`.
+- Panel Docker Projects bajo demanda.
+- Medición manual de almacenamiento por proyecto.
+- Dockerfile de producción sin PM2.
 
-## 2. Sistema de Alertas Activas
-Un sistema de monitoreo no debe requerir observación pasiva constante; debe notificar cuando ocurran anomalías.
+Pendiente:
 
-*   **Notificaciones Push (Webhooks):**
-    *   Crear umbrales configurables (ej. CPU > 90% por 5 min, RAM > 95%).
-    *   Integrar envíos automáticos a Slack, Discord o Telegram utilizando sus respectivas APIs/Webhooks.
-*   **Alertas por Correo:**
-    *   Integración con servicios como SendGrid o Nodemailer para alertas de criticidad alta.
+- Autenticación integrada.
+- Notificaciones activas.
+- Persistencia histórica.
+- Pruebas automatizadas.
+- CI/CD.
 
-## 3. DevOps y CI/CD (Despliegue Continuo)
-Profesionalizar el ciclo de vida del desarrollo y despliegue del código.
+## 1. Seguridad y autenticación
 
-*   **Pipelines de CI/CD (GitHub Actions / GitLab CI):**
-    *   Ejecutar automáticamente linters (`oxlint`), formateadores y construir los assets del frontend (`npm run build`).
-*   **Orquestación con Docker Compose:**
-    *   Crear un `docker-compose.yml` para levantar todo el stack (frontend, backend) con un solo comando, estandarizando los entornos de desarrollo y producción.
-*   **Pre-commit Hooks:**
-    *   Usar **Husky** y **lint-staged** para asegurar que ningún código con errores de sintaxis o formato se suba al repositorio.
+El panel expone información de infraestructura y, si se habilita Docker Projects, también metadatos de contenedores. El control de acceso es prioritario.
 
-## 4. Observabilidad y Monitoreo del Backend
-Garantizar que la herramienta de monitoreo en sí misma sea estable y fácil de depurar.
+- Autenticación con JWT u OAuth.
+- Validación del token antes de aceptar conexiones WebSocket.
+- Protección del panel con Cloudflare Access, VPN o autenticación en el proxy.
+- Integración de Helmet.js para cabeceras HTTP.
+- Limitación de tasa en endpoints expuestos.
+- Rotación de secretos y separación entre entornos.
 
-*   **Logging Estructurado:**
-    *   Reemplazar `console.log` por librerías profesionales como **Winston** o **Pino**.
-    *   Guardar logs en archivos rotativos o enviarlos a un gestor centralizado.
-*   **Reporte de Errores (Sentry):**
-    *   Integrar Sentry para atrapar excepciones no controladas tanto en React como en Node.js, facilitando la depuración con stack traces precisos.
+## 2. Alertas activas
 
-## 5. Testing (Pruebas Automatizadas)
-Garantizar la estabilidad del sistema mediante pruebas antes de cada despliegue.
+El sistema actual evalúa umbrales en memoria y muestra alertas en la interfaz. Las siguientes mejoras permiten notificar sin observación pasiva.
 
-*   **Pruebas Unitarias:**
-    *   Usar **Vitest** o **Jest** para probar la lógica de transformación de datos en el backend y el cálculo de métricas.
-*   **Pruebas End-to-End (E2E):**
-    *   Usar **Cypress** o **Playwright** para simular la interacción de un usuario con el dashboard y verificar que las gráficas se rendericen correctamente.
+- Umbrales configurables por CPU, memoria, disco y red.
+- Notificaciones a Slack, Discord o Telegram mediante webhooks.
+- Alertas por correo con SendGrid o Nodemailer.
+- Historial persistente de alertas.
+- Deduplicación y períodos de silencio.
 
----
+## 3. DevOps y CI/CD
 
-*(Nota: En esta fase inicial, se ha excluido deliberadamente la integración de bases de datos de series temporales como InfluxDB o Prometheus para mantener la arquitectura simple y basada en memoria/tiempo real).*
+- Pipelines en GitHub Actions o GitLab CI.
+- Ejecución de linters y builds en cada pull request.
+- Construcción y publicación automatizada de la imagen Docker.
+- Análisis de dependencias con `npm audit`.
+- Pre-commit hooks con Husky y lint-staged.
+- Entorno de staging antes de producción.
+
+## 4. Observabilidad del backend
+
+- Logging estructurado con Pino o Winston.
+- Registro del motivo de desconexión de Socket.IO.
+- Integración con Sentry para excepciones del backend y del frontend.
+- Métricas internas del proceso Node.js.
+- Alertas sobre errores de Docker API y del proxy.
+
+## 5. Pruebas automatizadas
+
+- Pruebas unitarias de los cálculos de CPU, memoria y almacenamiento.
+- Pruebas del parser de `/proc`.
+- Pruebas de la agrupación de proyectos Docker.
+- Pruebas end-to-end con Playwright o Cypress.
+- Pruebas de carga con múltiples clientes y contenedores.
+
+## 6. Persistencia y multi-host
+
+El panel actual es operativo y en vivo. No sustituye una plataforma de observabilidad histórica.
+
+- Integración con Prometheus y node_exporter.
+- Visualización histórica con Grafana.
+- Alternativa con Netdata o Zabbix.
+- Soporte para múltiples servidores.
+- Retención de métricas y consultas por rango de tiempo.
+
+## 7. Contenedores y almacenamiento
+
+- Medición programada de almacenamiento con caché prolongada.
+- Soporte para bind mounts mediante un agente en el host.
+- Métricas por cgroup y límites de recursos.
+- Atribución de imágenes compartidas.
+- Alertas de crecimiento de volúmenes.
+
+## Nota
+
+La integración de bases de datos de series temporales se ha mantenido fuera del alcance inicial para conservar una arquitectura simple, sin dependencias externas y basada en memoria y tiempo real.

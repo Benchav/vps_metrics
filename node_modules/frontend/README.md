@@ -1,32 +1,62 @@
-# React + TypeScript + Vite
+# Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicación React con TypeScript y Vite para el panel de monitoreo de VPS. Consume métricas del backend mediante Socket.IO y renderiza las vistas de host, proyectos Docker y almacenamiento.
 
-Currently, two official plugins are available:
+## Responsabilidades
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Visualización de CPU, memoria, disco, red y alertas del host.
+- Panel Docker Projects con agrupación por proyecto.
+- Medición manual de almacenamiento.
+- Conexión Socket.IO compartida entre los hooks.
+- Formato de unidades y presentación de estados.
 
-## React Compiler
+La lógica de recolección y los cálculos de métricas pertenecen al backend.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Estructura
 
-## Expanding the Oxlint configuration
+| Ruta | Descripción |
+| --- | --- |
+| `src/App.tsx` | Composición principal del panel y navegación |
+| `src/hooks/useMetrics.ts` | Métricas de host y estado de conexión |
+| `src/hooks/useProjects.ts` | Suscripción a Docker Projects |
+| `src/hooks/useProjectsStorage.ts` | Medición manual de almacenamiento |
+| `src/components/ProjectsWidget.tsx` | Tabla de proyectos y almacenamiento |
+| `src/components/CpuWidget.tsx` | Vista detallada de CPU |
+| `src/components/RamWidget.tsx` | Vista detallada de memoria |
+| `src/components/DiskWidget.tsx` | Vista detallada de discos |
+| `src/components/NetworkWidget.tsx` | Vista detallada de red |
+| `src/components/SidebarNav.tsx` | Navegación lateral |
+| `src/lib/socket.ts` | Conexión Socket.IO compartida |
+| `src/index.css` | Estilos globales |
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+## Desarrollo
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+Desde la raíz del repositorio:
+
+```bash
+npm install
+npm run dev -w frontend
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+La aplicación queda disponible en `http://localhost:3015`. El backend debe ejecutarse en `http://localhost:3012`.
+
+## Build y lint
+
+```bash
+npm run build -w frontend
+npm run lint -w frontend
+```
+
+En producción, el backend sirve los archivos generados en `frontend/dist`.
+
+## Comunicación
+
+La conexión usa exclusivamente WebSockets. Los eventos y tipos compartidos se definen en `@vps-metrics/shared`.
+
+Eventos principales:
+
+- `metrics` y `metrics_history`.
+- `projects`, `projects_subscribe`, `projects_unsubscribe` y `projects_refresh`.
+- `projects_storage`, `projects_storage_get`, `projects_storage_refresh` y `projects_storage_status`.
+
+La medición de almacenamiento nunca se solicita automáticamente. Solo se ejecuta cuando el usuario pulsa el botón correspondiente.
