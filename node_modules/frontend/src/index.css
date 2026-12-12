@@ -544,8 +544,95 @@ body {
   font-size: 0.78rem;
 }
 
+.projects-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.projects-section-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.projects-note {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.projects-expand-all {
+  border: 1px solid var(--panel-border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 0.15rem 0.5rem;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.projects-expand-all:hover {
+  color: var(--c-disk);
+  border-color: rgba(163,113,247,0.35);
+}
+
 .projects-table-wrap {
   overflow-x: auto;
+}
+
+.projects-project-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.projects-project-toggle:hover .projects-project-name {
+  color: var(--c-disk);
+}
+
+.projects-project-toggle:focus-visible {
+  outline: 1px solid var(--c-disk);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.projects-caret {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.projects-project-toggle .projects-count {
+  margin-left: 0;
+}
+
+.projects-host-pct {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+  white-space: nowrap;
+}
+
+.project-group-row:hover td {
+  background: rgba(255,255,255,0.045);
 }
 
 .projects-table {

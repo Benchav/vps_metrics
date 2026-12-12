@@ -1,7 +1,9 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   Boxes,
+  ChevronDown,
+  ChevronRight,
   Cpu,
   HardDrive,
   MemoryStick,
@@ -45,6 +47,10 @@ function memoryTone(percent: number): string {
   return 'var(--c-mem)';
 }
 
+function shortContainerName(name: string): string {
+  return name.length > 18 ? `${name.slice(0, 12)}…` : name;
+}
+
 function MiniBar({ value, color }: { value: number; color: string }) {
   return (
     <div className="projects-mini-bar" aria-hidden="true">
@@ -53,27 +59,44 @@ function MiniBar({ value, color }: { value: number; color: string }) {
   );
 }
 
-function ContainerRow({ container }: { container: ContainerMetric }) {
+function Unavailable({ reason }: { reason: string }) {
+  return <span className="projects-muted" title={reason}>—</span>;
+}
+
+function ContainerRow({
+  container,
+  cpuCores,
+  hostMemoryTotal,
+}: {
+  container: ContainerMetric;
+  cpuCores: number;
+  hostMemoryTotal: number;
+}) {
   const cpuColor = cpuTone(container.cpuPercent);
   const memColor = memoryTone(container.memoryPercent);
+  const hostCpuPercent = container.cpuPercent / Math.max(1, cpuCores);
+  const hostMemoryPercent = hostMemoryTotal > 0 ? (container.memoryUsed / hostMemoryTotal) * 100 : 0;
+  const memoryBarPercent = container.memoryLimit > 0 ? container.memoryPercent : hostMemoryPercent;
+  const showMemoryBar = container.memoryLimit > 0 || hostMemoryTotal > 0;
   const available = container.statsAvailable;
+  const displayName = container.service || container.name;
+  const nameDetail = container.name && container.name !== displayName ? shortContainerName(container.name) : '';
+  const subtitle = [nameDetail, container.image].filter(Boolean).join(' · ');
 
   return (
     <tr className="project-container-row">
       <td>
-        <div className="projects-container-name">{container.name}</div>
-        <div className="projects-container-meta">
-          {container.service}
-          {container.image ? ` · ${container.image}` : ''}
-        </div>
+        <div className="projects-container-name" title={container.name}>{displayName}</div>
+        <div className="projects-container-meta" title={container.name}>{subtitle}</div>
       </td>
       <td>
         {available ? (
           <>
             <span className="projects-value" style={{ color: cpuColor }}>{formatPercent(container.cpuPercent)}</span>
-            <MiniBar value={container.cpuPercent} color={cpuColor} />
+            <span className="projects-host-pct">{formatPercent(hostCpuPercent)} host</span>
+            <MiniBar value={hostCpuPercent} color={cpuColor} />
           </>
-        ) : <span className="projects-muted">—</span>}
+        ) : <Unavailable reason="Container stats are not available" />}
       </td>
       <td>
         {available ? (
@@ -82,25 +105,35 @@ function ContainerRow({ container }: { container: ContainerMetric }) {
             {container.memoryLimit > 0 && (
               <span className="projects-subvalue"> / {formatBytes(container.memoryLimit)}</span>
             )}
-            {container.memoryLimit > 0 && <MiniBar value={container.memoryPercent} color={memColor} />}
+            {container.memoryLimit > 0 && (
+              <span className="projects-host-pct">{formatPercent(container.memoryPercent)} of limit</span>
+            )}
+            {container.memoryLimit <= 0 && hostMemoryTotal > 0 && (
+              <span className="projects-host-pct">{formatPercent(hostMemoryPercent)} host</span>
+            )}
+            {showMemoryBar && <MiniBar value={memoryBarPercent} color={memColor} />}
           </>
-        ) : <span className="projects-muted">—</span>}
+        ) : <Unavailable reason="Container stats are not available" />}
       </td>
       <td>
-        {available ? (
+        {available && container.networkAvailable ? (
           <div className="projects-inline-metric">
             <span style={{ color: 'var(--c-net)' }}>↓ {formatRate(container.networkRxRate)}</span>
             <span style={{ color: 'var(--c-cpu)' }}>↑ {formatRate(container.networkTxRate)}</span>
           </div>
-        ) : <span className="projects-muted">—</span>}
+        ) : (
+          <Unavailable reason="Docker did not expose network stats for this container" />
+        )}
       </td>
       <td>
-        {available ? (
+        {available && container.blockIoAvailable ? (
           <div className="projects-inline-metric">
             <span style={{ color: 'var(--c-net)' }}>R {formatRate(container.blockReadRate)}</span>
             <span style={{ color: 'var(--c-mem)' }}>W {formatRate(container.blockWriteRate)}</span>
           </div>
-        ) : <span className="projects-muted">—</span>}
+        ) : (
+          <Unavailable reason="Docker/cgroup did not expose block I/O on this host" />
+        )}
       </td>
       <td>
         <span className="info-pill">{container.state}</span>
@@ -110,41 +143,81 @@ function ContainerRow({ container }: { container: ContainerMetric }) {
   );
 }
 
-function ProjectGroup({ project, cpuCores }: { project: ProjectMetric; cpuCores: number }) {
+function ProjectGroup({
+  project,
+  cpuCores,
+  hostMemoryTotal,
+  expanded,
+  onToggle,
+}: {
+  project: ProjectMetric;
+  cpuCores: number;
+  hostMemoryTotal: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const hostCpuPercent = project.cpuPercent / Math.max(1, cpuCores);
+  const hostMemoryPercent = hostMemoryTotal > 0 ? (project.memoryUsed / hostMemoryTotal) * 100 : 0;
+  const hasHostMemory = hostMemoryTotal > 0;
 
   return (
     <>
       <tr className="project-group-row">
         <td>
-          <span className="projects-project-name">{project.name}</span>
-          <span className="projects-count">{project.containerCount} container{project.containerCount === 1 ? '' : 's'}</span>
+          <button
+            type="button"
+            className="projects-project-toggle"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            title={expanded ? 'Collapse containers' : 'Expand containers'}
+          >
+            {expanded ? <ChevronDown size={14} className="projects-caret" /> : <ChevronRight size={14} className="projects-caret" />}
+            <span className="projects-project-name">{project.name}</span>
+            <span className="projects-count">{project.containerCount} container{project.containerCount === 1 ? '' : 's'}</span>
+          </button>
         </td>
         <td>
           <span className="projects-value" style={{ color: cpuTone(hostCpuPercent) }}>{formatPercent(project.cpuPercent)}</span>
+          <span className="projects-host-pct">{formatPercent(hostCpuPercent)} host</span>
         </td>
         <td>
           <span className="projects-value" style={{ color: 'var(--c-mem)' }}>{formatBytes(project.memoryUsed)}</span>
           {project.memoryLimit > 0 && (
             <span className="projects-subvalue"> / {formatBytes(project.memoryLimit)}</span>
           )}
+          {hasHostMemory && <span className="projects-host-pct">{formatPercent(hostMemoryPercent)} host</span>}
         </td>
         <td>
-          <div className="projects-inline-metric">
-            <span style={{ color: 'var(--c-net)' }}>↓ {formatRate(project.networkRxRate)}</span>
-            <span style={{ color: 'var(--c-cpu)' }}>↑ {formatRate(project.networkTxRate)}</span>
-          </div>
+          {project.networkAvailable ? (
+            <div className="projects-inline-metric">
+              <span style={{ color: 'var(--c-net)' }}>↓ {formatRate(project.networkRxRate)}</span>
+              <span style={{ color: 'var(--c-cpu)' }}>↑ {formatRate(project.networkTxRate)}</span>
+            </div>
+          ) : (
+            <Unavailable reason="Docker did not expose network stats for this project" />
+          )}
         </td>
         <td>
-          <div className="projects-inline-metric">
-            <span style={{ color: 'var(--c-net)' }}>R {formatRate(project.blockReadRate)}</span>
-            <span style={{ color: 'var(--c-mem)' }}>W {formatRate(project.blockWriteRate)}</span>
-          </div>
+          {project.blockIoAvailable ? (
+            <div className="projects-inline-metric">
+              <span style={{ color: 'var(--c-net)' }}>R {formatRate(project.blockReadRate)}</span>
+              <span style={{ color: 'var(--c-mem)' }}>W {formatRate(project.blockWriteRate)}</span>
+            </div>
+          ) : (
+            <Unavailable reason="Docker/cgroup did not expose block I/O on this host" />
+          )}
         </td>
-        <td />
+        <td>
+          <span className="projects-muted">—</span>
+        </td>
       </tr>
-      {project.containers.map((container) => (
-        <ContainerRow key={container.id} container={container} />
+      {expanded && project.containers.map((container) => (
+        <ContainerRow
+          key={container.id}
+          container={container}
+          cpuCores={cpuCores}
+          hostMemoryTotal={hostMemoryTotal}
+        />
       ))}
     </>
   );
@@ -172,13 +245,30 @@ function EmptyState({
 
 export default memo(function ProjectsWidget() {
   const { snapshot, loading, connected, refresh } = useProjects();
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
 
   const projects = snapshot?.projects ?? [];
   const containerCount = projects.reduce((total, project) => total + project.containerCount, 0);
   const totalCpu = projects.reduce((total, project) => total + project.cpuPercent, 0);
   const totalMemory = projects.reduce((total, project) => total + project.memoryUsed, 0);
   const cpuCores = Math.max(1, snapshot?.cpuCores ?? 1);
+  const hostMemoryTotal = snapshot?.hostMemoryTotal ?? 0;
   const hostCpuPercent = totalCpu / cpuCores;
+  const hostMemoryPercent = hostMemoryTotal > 0 ? (totalMemory / hostMemoryTotal) * 100 : 0;
+  const allExpanded = projects.length > 0 && projects.every((project) => expandedProjects.has(project.name));
+
+  const toggleProject = (name: string) => {
+    setExpandedProjects((previous) => {
+      const next = new Set(previous);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setExpandedProjects(allExpanded ? new Set() : new Set(projects.map((project) => project.name)));
+  };
 
   const refreshButton = (
     <button
@@ -204,7 +294,7 @@ export default memo(function ProjectsWidget() {
           <div>
             <div className="detail-header-title">Docker Projects</div>
             <div className="detail-header-subtitle">
-              Live container usage · collected on demand
+              Live container usage · click a project to expand
             </div>
           </div>
         </div>
@@ -264,19 +354,30 @@ export default memo(function ProjectsWidget() {
             <div className="detail-stat">
               <div className="detail-stat-label">CPU total</div>
               <div className="detail-stat-value" style={{ color: cpuTone(hostCpuPercent) }}>{formatPercent(totalCpu)}</div>
+              <div className="projects-host-pct">{formatPercent(hostCpuPercent)} host</div>
             </div>
             <div className="detail-stat">
               <div className="detail-stat-label">Memory total</div>
               <div className="detail-stat-value" style={{ color: 'var(--c-mem)' }}>{formatBytes(totalMemory)}</div>
+              {hostMemoryTotal > 0 && (
+                <div className="projects-host-pct">{formatPercent(hostMemoryPercent)} host</div>
+              )}
             </div>
           </div>
 
           <div className="detail-section">
-            <div className="detail-section-title" style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}>
+            <div className="detail-section-title projects-section-title">
               <span>Projects</span>
-              <span style={{ color: 'var(--text-muted)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>
-                CPU: 100% = 1 core ({cpuCores} cores) · network and disk values are current rates
-              </span>
+              <div className="projects-section-controls">
+                <span className="projects-note">
+                  CPU: 100% = 1 core · gray = host share · network includes container-to-container traffic
+                </span>
+                {projects.length > 0 && (
+                  <button type="button" className="projects-expand-all" onClick={toggleAll}>
+                    {allExpanded ? 'Collapse all' : 'Expand all'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {projects.length === 0 ? (
@@ -296,7 +397,14 @@ export default memo(function ProjectsWidget() {
                   </thead>
                   <tbody>
                     {projects.map((project) => (
-                      <ProjectGroup key={project.name} project={project} cpuCores={cpuCores} />
+                      <ProjectGroup
+                        key={project.name}
+                        project={project}
+                        cpuCores={cpuCores}
+                        hostMemoryTotal={hostMemoryTotal}
+                        expanded={expandedProjects.has(project.name)}
+                        onToggle={() => toggleProject(project.name)}
+                      />
                     ))}
                   </tbody>
                 </table>
@@ -305,7 +413,7 @@ export default memo(function ProjectsWidget() {
           </div>
 
           <div className="projects-footer-note">
-            Only running containers are shown. Collection is paused automatically when this tab is not visible.
+            Only running containers are shown. Click a project to expand its containers. “—” means Docker/cgroup did not expose that metric. Collection pauses when this tab is not visible.
           </div>
         </>
       )}

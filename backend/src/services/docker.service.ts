@@ -382,6 +382,8 @@ function buildContainerMetric(container: DockerContainer, stats: DockerStats | n
       createdAt,
       uptimeSeconds,
       statsAvailable: false,
+      networkAvailable: false,
+      blockIoAvailable: false,
       cpuPercent: 0,
       memoryUsed: 0,
       memoryLimit: 0,
@@ -422,6 +424,9 @@ function buildContainerMetric(container: DockerContainer, stats: DockerStats | n
 
   const network = statsNetwork(stats);
   const block = statsBlockIO(stats);
+  const networkAvailable = Boolean(stats.networks && Object.keys(stats.networks).length > 0);
+  const blockIoAvailable = Array.isArray(stats.blkio_stats?.io_service_bytes_recursive)
+    && stats.blkio_stats.io_service_bytes_recursive.length > 0;
   const elapsed = previous ? (now - previous.at) / 1000 : 0;
   const safeElapsed = elapsed > 0 ? elapsed : 0;
 
@@ -451,6 +456,8 @@ function buildContainerMetric(container: DockerContainer, stats: DockerStats | n
     createdAt,
     uptimeSeconds,
     statsAvailable: true,
+    networkAvailable,
+    blockIoAvailable,
     cpuPercent: Number.isFinite(cpuPercent) ? cpuPercent : 0,
     memoryUsed,
     memoryLimit,
@@ -510,6 +517,10 @@ function buildProjects(containers: ContainerMetric[]): ProjectMetric[] {
         name: container.project,
         containerCount: 0,
         statsAvailable: false,
+        // Project totals are only shown when every container has the metric;
+        // otherwise a partial sum could look like the real project total.
+        networkAvailable: true,
+        blockIoAvailable: true,
         cpuPercent: 0,
         memoryUsed: 0,
         memoryLimit: 0,
@@ -524,6 +535,8 @@ function buildProjects(containers: ContainerMetric[]): ProjectMetric[] {
 
     project.containerCount += 1;
     project.statsAvailable = project.statsAvailable || container.statsAvailable;
+    project.networkAvailable = project.networkAvailable && container.networkAvailable;
+    project.blockIoAvailable = project.blockIoAvailable && container.blockIoAvailable;
     project.cpuPercent += container.cpuPercent;
     project.memoryUsed += container.memoryUsed;
     project.memoryLimit += container.memoryLimit;
@@ -569,6 +582,7 @@ function disabledSnapshot(): ProjectsSnapshot {
     timestamp: new Date().toISOString(),
     error,
     cpuCores: os.cpus().length,
+    hostMemoryTotal: os.totalmem(),
     projects: [],
   };
 }
@@ -581,6 +595,7 @@ function errorSnapshot(message: string): ProjectsSnapshot {
     timestamp: lastSuccessful?.timestamp ?? new Date().toISOString(),
     error: message,
     cpuCores: os.cpus().length,
+    hostMemoryTotal: os.totalmem(),
     projects: lastSuccessful?.projects ?? [],
   };
 }
@@ -638,6 +653,7 @@ async function collectProjects(forceList: boolean): Promise<ProjectsSnapshot> {
       stale: false,
       timestamp: new Date().toISOString(),
       cpuCores: os.cpus().length,
+      hostMemoryTotal: os.totalmem(),
       error,
       projects: buildProjects(containers),
     };

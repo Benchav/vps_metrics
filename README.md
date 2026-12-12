@@ -169,6 +169,9 @@ La recolección es bajo demanda:
 - Máximo 4 peticiones concurrentes y timeout de 2 s.
 - No usa `docker stats`, `ps` ni subprocesos.
 - El intervalo de métricas generales (5 s) no se ve afectado.
+- Los proyectos se muestran colapsados; al expandirlos aparecen sus contenedores.
+- CPU se muestra como % de un core y su equivalente del host. RAM muestra el % del host.
+- Disk I/O muestra `—` cuando Docker/cgroup no expone esa métrica, en lugar de un falso `0 B/s`.
 
 ### Seguridad
 

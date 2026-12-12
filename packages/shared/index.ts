@@ -71,6 +71,8 @@ export interface ContainerMetric {
   createdAt: string;
   uptimeSeconds: number;
   statsAvailable: boolean;
+  networkAvailable: boolean;
+  blockIoAvailable: boolean;
   cpuPercent: number;
   memoryUsed: number;
   memoryLimit: number;
@@ -89,6 +91,8 @@ export interface ProjectMetric {
   name: string;
   containerCount: number;
   statsAvailable: boolean;
+  networkAvailable: boolean;
+  blockIoAvailable: boolean;
   cpuPercent: number;
   memoryUsed: number;
   memoryLimit: number;
@@ -106,5 +110,6 @@ export interface ProjectsSnapshot {
   timestamp: string;
   error?: string;
   cpuCores: number;
+  hostMemoryTotal: number;
   projects: ProjectMetric[];
 }
