@@ -1,6 +1,7 @@
 import http from 'http';
 import https from 'https';
 import os from 'os';
+import { existsSync } from 'fs';
 import type { ContainerMetric, ProjectMetric, ProjectsSnapshot } from '@vps-metrics/shared';
 
 const DEFAULT_DOCKER_HOST = process.platform === 'win32'
@@ -13,8 +14,11 @@ const DEFAULT_LIST_CACHE_MS = 60000;
 const MAX_CONCURRENCY = 4;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
+type ProjectsEnabledSetting = 'auto' | 'always' | 'never';
+
 interface ProjectsConfig {
   enabled: boolean;
+  enabledSetting: ProjectsEnabledSetting;
   dockerHost: string;
   refreshMs: number;
   maxContainers: number;
@@ -74,9 +78,13 @@ class DockerApiError extends Error {
   }
 }
 
+const dockerHost = process.env.DOCKER_HOST?.trim() || DEFAULT_DOCKER_HOST;
+const enabledSetting = parseEnabledSetting(process.env.DOCKER_METRICS_ENABLED);
+
 const config: ProjectsConfig = {
-  enabled: parseBoolean(process.env.DOCKER_METRICS_ENABLED, false),
-  dockerHost: process.env.DOCKER_HOST?.trim() || DEFAULT_DOCKER_HOST,
+  enabled: resolveEnabled(enabledSetting, dockerHost),
+  enabledSetting,
+  dockerHost,
   refreshMs: clampInt(process.env.PROJECTS_REFRESH_MS, DEFAULT_REFRESH_MS, 5000, 60000),
   maxContainers: clampInt(process.env.PROJECTS_MAX_CONTAINERS, DEFAULT_MAX_CONTAINERS, 1, 100),
   requestTimeoutMs: clampInt(process.env.PROJECTS_REQUEST_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS, 1000, 10000),
@@ -100,12 +108,31 @@ let lastErrorLogAt = 0;
 const sampleState = new Map<string, ContainerSampleState>();
 const lastCpu = new Map<string, number>();
 
-function parseBoolean(value: string | undefined, fallback: boolean): boolean {
-  if (value === undefined) return fallback;
+function parseEnabledSetting(value: string | undefined): ProjectsEnabledSetting {
+  if (value === undefined) return 'auto';
   const normalized = value.trim().toLowerCase();
-  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
-  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
-  return fallback;
+  if (!normalized || normalized === 'auto') return 'auto';
+  if (['1', 'true', 'yes', 'on', 'always'].includes(normalized)) return 'always';
+  if (['0', 'false', 'no', 'off', 'never', 'disabled'].includes(normalized)) return 'never';
+  return 'auto';
+}
+
+function dockerEndpointExists(value: string): boolean {
+  try {
+    const target = parseDockerEndpoint(value);
+    // A TCP proxy is treated as configured consent; we cannot probe it
+    // synchronously without blocking startup.
+    if (target.kind === 'tcp') return true;
+    return existsSync(target.socketPath);
+  } catch {
+    return false;
+  }
+}
+
+function resolveEnabled(setting: ProjectsEnabledSetting, host: string): boolean {
+  if (setting === 'always') return true;
+  if (setting === 'never') return false;
+  return dockerEndpointExists(host);
 }
 
 function clampInt(value: string | undefined, fallback: number, min: number, max: number): number {
@@ -531,12 +558,16 @@ function buildProjects(containers: ContainerMetric[]): ProjectMetric[] {
 }
 
 function disabledSnapshot(): ProjectsSnapshot {
+  const error = config.enabledSetting === 'never'
+    ? 'Docker metrics are disabled by DOCKER_METRICS_ENABLED=false. Set it to auto (or remove it) to enable socket auto-detection.'
+    : `Docker socket not detected (${config.dockerHost}). Mount /var/run/docker.sock in Coolify (read-only) and redeploy, or set DOCKER_HOST to enable Docker Projects automatically.`;
+
   return {
     enabled: false,
     available: false,
     stale: false,
     timestamp: new Date().toISOString(),
-    error: 'Docker metrics are disabled. Set DOCKER_METRICS_ENABLED=true and configure DOCKER_HOST.',
+    error,
     cpuCores: os.cpus().length,
     projects: [],
   };

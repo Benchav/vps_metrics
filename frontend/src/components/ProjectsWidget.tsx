@@ -228,7 +228,7 @@ export default memo(function ProjectsWidget() {
         <EmptyState
           tone="info"
           title="Docker metrics are disabled"
-          message="Set DOCKER_METRICS_ENABLED=true and configure DOCKER_HOST. The rest of the dashboard keeps working without Docker access."
+          message={snapshot.error ?? 'Mount the Docker socket to enable Docker Projects.'}
         />
       )}
 

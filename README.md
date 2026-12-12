@@ -134,16 +134,31 @@ La pestaña **Projects** muestra CPU, RAM, red, disk I/O y estado de los contene
 Docker, agrupados por proyecto de Coolify (`coolify.projectName`), por proyecto
 Compose (`com.docker.compose.project`) o como `Standalone`.
 
-Está **deshabilitado por defecto**. Para activarlo:
+La forma más simple de activarlo es **montar el socket de Docker** en el
+contenedor. El backend lo detecta automáticamente: no hace falta configurar
+variables adicionales.
+
+```text
+/var/run/docker.sock  →  /var/run/docker.sock  (read-only)
+```
+
+Si no hay socket montado, la pestaña queda deshabilitada y **no se hace ninguna
+llamada a Docker**. También puedes usar un proxy TCP:
 
 ```env
-DOCKER_METRICS_ENABLED=true
-DOCKER_HOST=unix:///var/run/docker.sock
+DOCKER_METRICS_ENABLED=auto   # default
+DOCKER_HOST=tcp://docker-socket-proxy:2375
 PROJECTS_REFRESH_MS=15000
 PROJECTS_MAX_CONTAINERS=30
 # Opcionales:
 # PROJECTS_REQUEST_TIMEOUT_MS=2000
 # PROJECTS_LIST_CACHE_MS=60000
+```
+
+Para forzar que se apague aunque haya socket:
+
+```env
+DOCKER_METRICS_ENABLED=false
 ```
 
 La recolección es bajo demanda:
@@ -158,7 +173,9 @@ La recolección es bajo demanda:
 ### Seguridad
 
 Montar `/var/run/docker.sock` con `:ro` **no hace que la API sea de solo lectura**:
-el socket permite operaciones de control sobre Docker. En producción se recomienda:
+el socket permite operaciones de control sobre Docker. Como el modo `auto` se
+activa al detectar el socket, no lo montes en un panel público sin protegerlo.
+En producción se recomienda:
 
 1. Un proxy de socket que solo permita `GET /version`,
    `GET /containers/json` y `GET /containers/{id}/stats`.

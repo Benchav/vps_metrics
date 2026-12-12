@@ -19,7 +19,7 @@ function logEnabledOnce(): void {
   loggedEnabled = true;
   const config = getProjectsConfig();
   console.log(
-    `[Projects] Docker metrics enabled (${describeDockerHost()}, refresh ${config.refreshMs} ms, max ${config.maxContainers} containers).`,
+    `[Projects] Docker metrics enabled (mode ${config.enabledSetting}, ${describeDockerHost()}, refresh ${config.refreshMs} ms, max ${config.maxContainers} containers).`,
   );
 }
 
