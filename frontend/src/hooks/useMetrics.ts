@@ -8,6 +8,9 @@ const SOCKET_URL = import.meta.env.PROD
   ? '/' 
   : 'http://localhost:3012';
 
+// 12 points x 5 s = 60 s, matching the chart labels.
+const MAX_HISTORY = 12;
+
 export function useMetrics() {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [history, setHistory] = useState<SystemMetrics[]>([]);
@@ -17,10 +20,21 @@ export function useMetrics() {
   const lastAlertTime = useRef<number>(Date.now());
 
   useEffect(() => {
-    const socket: Socket = io(SOCKET_URL);
+    const socket: Socket = io(SOCKET_URL, {
+      transports: ['websocket'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 10000,
+    });
 
     socket.on('connect', () => {
       setConnected(true);
+    });
+
+    socket.on('connect_error', () => {
+      setConnected(false);
     });
 
     socket.on('disconnect', () => {
@@ -28,10 +42,11 @@ export function useMetrics() {
     });
 
     socket.on('metrics_history', (data: SystemMetrics[]) => {
-      setHistory(data);
-      if (data.length > 0) {
-        setMetrics(data[data.length - 1]);
-        const latest = data[data.length - 1];
+      const recent = data.slice(-MAX_HISTORY);
+      setHistory(recent);
+      if (recent.length > 0) {
+        setMetrics(recent[recent.length - 1]);
+        const latest = recent[recent.length - 1];
         if (latest.alerts.length > 0) {
           lastAlertTime.current = Math.max(...latest.alerts.map(a => new Date(a.timestamp).getTime()));
         }
@@ -63,16 +78,20 @@ export function useMetrics() {
       }
 
       setHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.timestamp === data.timestamp) return prev;
+
         const newHistory = [...prev, data];
-        // Keep last 30 data points for charts
-        if (newHistory.length > 30) {
-          newHistory.shift();
+        // Retain only the last 60 seconds of data points
+        if (newHistory.length > MAX_HISTORY) {
+          newHistory.splice(0, newHistory.length - MAX_HISTORY);
         }
         return newHistory;
       });
     });
 
     return () => {
+      socket.removeAllListeners();
       socket.disconnect();
     };
   }, []);

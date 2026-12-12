@@ -1,7 +1,4 @@
-FROM node:20-alpine
-
-# Install PM2 globally
-RUN npm install -g pm2
+FROM node:24-alpine
 
 WORKDIR /app
 
@@ -25,8 +22,11 @@ RUN npm run build -w backend
 # Build frontend (React/Vite)
 RUN npm run build -w frontend
 
+# Production runtime only after builds (keeps devDependencies available for Vite/tsc)
+ENV NODE_ENV=production
+
 # Expose required port
 EXPOSE 3012
 
-# Start the service using PM2
-CMD ["pm2-runtime", "ecosystem.config.js"]
+# Docker/Coolify manage process restarts natively; no PM2 needed.
+CMD ["node", "backend/dist/index.js"]

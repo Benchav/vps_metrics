@@ -11,20 +11,26 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getMetricsHistory = getMetricsHistory;
 exports.startMonitoring = startMonitoring;
+exports.stopMonitoring = stopMonitoring;
 const hardware_service_1 = require("./services/hardware.service");
 const alert_engine_1 = require("./services/alert.engine");
-const INTERVAL_MS = 2000;
+const INTERVAL_MS = 5000;
 const SERVER_VERSION = Date.now().toString();
+const MAX_HISTORY = 12; // 12 points x 5 s = 60 s of chart history
 // State managers
 const alertEngine = new alert_engine_1.AlertEngine(100);
 const metricsHistory = [];
-const MAX_HISTORY = 30; // Keeps 1 minute of data if INTERVAL_MS = 2000
+let timer = null;
+let starting = false;
+let collecting = false;
 function getMetricsHistory() {
     return metricsHistory;
 }
-function startMonitoring(io) {
-    console.log('Started hardware monitoring loop...');
-    const timer = setInterval(() => __awaiter(this, void 0, void 0, function* () {
+function collectMetrics(io) {
+    return __awaiter(this, void 0, void 0, function* () {
+        if (collecting)
+            return;
+        collecting = true;
         try {
             const rawMetrics = yield (0, hardware_service_1.getHardwareMetrics)();
             alertEngine.evaluate(rawMetrics);
@@ -34,15 +40,48 @@ function startMonitoring(io) {
             if (metricsHistory.length > MAX_HISTORY) {
                 metricsHistory.shift();
             }
-            // Emit to all connected clients
-            io.emit('metrics', metrics);
+            // Emit only if there is still at least one connected client
+            if (io.engine.clientsCount > 0) {
+                io.emit('metrics', metrics);
+            }
         }
         catch (err) {
             console.error('Error fetching metrics:', err);
         }
-    }), INTERVAL_MS);
-    return function stopMonitoring() {
-        clearInterval(timer);
-        console.log('Stopped hardware monitoring loop.');
-    };
+        finally {
+            collecting = false;
+        }
+    });
+}
+function startMonitoring(io) {
+    return __awaiter(this, void 0, void 0, function* () {
+        if (timer || starting)
+            return;
+        starting = true;
+        try {
+            console.log(`[Monitor] Starting hardware sampling every ${INTERVAL_MS} ms...`);
+            yield (0, hardware_service_1.primeHardwareSampler)();
+            // A client may have connected and disconnected while priming.
+            if (io.engine.clientsCount === 0) {
+                console.log('[Monitor] No clients connected after sampler prime; not starting.');
+                return;
+            }
+            timer = setInterval(() => {
+                void collectMetrics(io);
+            }, INTERVAL_MS);
+        }
+        catch (err) {
+            console.error('[Monitor] Failed to start hardware sampling:', err);
+        }
+        finally {
+            starting = false;
+        }
+    });
+}
+function stopMonitoring() {
+    if (!timer)
+        return;
+    clearInterval(timer);
+    timer = null;
+    console.log('[Monitor] Stopped hardware sampling (no connected clients).');
 }

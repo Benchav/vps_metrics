@@ -16,8 +16,9 @@ El proyecto está dividido en dos partes principales usando un esquema de monore
    - Íconos por cortesía de **Lucide React**.
 
 2. **Backend (`/backend`)**: Un servidor de **Node.js** con **Express** y **TypeScript**.
-   - Hace uso intensivo de la librería **systeminformation** para extraer datos profundos a nivel del sistema operativo.
-   - Envía los datos recolectados en tiempo real al frontend a través de **Socket.io**.
+   - Lee las métricas directamente de `/proc` y `statfs` (sin subprocesos de shell ni `systeminformation`), reduciendo el consumo de CPU y evitando picos periódicos.
+   - Solo recolecta métricas mientras hay clientes conectados, mediante un único intervalo global de 5 segundos.
+   - Envía los datos recolectados en tiempo real al frontend a través de **Socket.io** usando únicamente WebSockets.
    - Sirve los archivos estáticos generados por la compilación del frontend en entornos de producción.
 
 ---
@@ -30,7 +31,10 @@ vps_metrics/
 ├── backend/                  # Servidor de Node.js (API y WebSockets)
 │   ├── src/
 │   │   ├── index.ts          # Punto de entrada del servidor
-│   │   └── monitor.ts        # Lógica de recolección de métricas (systeminformation)
+│   │   ├── monitor.ts        # Ciclo de vida del muestreo (5 s, solo con clientes)
+│   │   └── services/
+│   │       ├── hardware.service.ts  # Lectura nativa de /proc y statfs
+│   │       └── alert.engine.ts      # Evaluación de alertas
 │   ├── package.json          # Dependencias del backend
 │   └── tsconfig.json         # Configuración de TypeScript (Backend)
 │
@@ -45,7 +49,6 @@ vps_metrics/
 │   └── tsconfig.json         # Configuración de TypeScript (Frontend)
 │
 ├── Dockerfile                # Receta para contenerización del proyecto completo
-├── ecosystem.config.js       # Configuración de PM2 para gestión de procesos
 ├── integration.md            # Roadmap de integraciones empresariales a futuro
 └── package.json              # Configuración raíz (Workspaces de NPM)
 ```
@@ -55,8 +58,8 @@ vps_metrics/
 ## Configuración y Desarrollo Local
 
 ### Pre-requisitos
-- Node.js (v18 o superior)
-- NPM (v9 o superior)
+- Node.js (v20 o superior)
+- NPM (v10 o superior)
 
 ### 1. Instalación de dependencias
 El proyecto utiliza npm workspaces. Para instalar tanto las dependencias del root, frontend y backend de una sola vez, ejecuta desde la raíz del proyecto:
@@ -78,7 +81,7 @@ npm run dev
 cd frontend
 npm run dev
 ```
-La aplicación frontend por defecto se levantará en `http://localhost:5173/` y tratará de comunicarse con el backend en el puerto `3012`.
+La aplicación frontend por defecto se levantará en `http://localhost:3015/` y tratará de comunicarse con el backend en el puerto `3012`.
 
 ---
 
@@ -86,12 +89,11 @@ La aplicación frontend por defecto se levantará en `http://localhost:5173/` y 
 
 La manera recomendada de desplegar este proyecto en un VPS es a través de Docker. Esto asegura que el entorno de ejecución sea idéntico en cualquier máquina.
 
-El proyecto cuenta con un `Dockerfile` optimizado y multi-etapa que hace lo siguiente:
-1. Instala el gestor de procesos **PM2**.
-2. Copia todo el código e instala las dependencias.
-3. Transpila el código TypeScript del backend.
-4. Construye los estáticos de React (`dist/`) usando Vite.
-5. Inicia el servidor Node.js utilizando PM2 en modo *runtime*.
+El proyecto cuenta con un `Dockerfile` basado en **Node 24 LTS** que hace lo siguiente:
+1. Copia todo el código e instala las dependencias.
+2. Transpila el código TypeScript del backend.
+3. Construye los estáticos de React (`dist/`) usando Vite.
+4. Inicia el servidor directamente con Node (`node backend/dist/index.js`), sin PM2: Docker y Coolify gestionan el reinicio del contenedor.
 
 ### Construir la imagen de Docker
 ```bash
@@ -106,6 +108,8 @@ docker run -d \
   --restart unless-stopped \
   vps-monitor
 ```
+
+El servidor expone `GET /health`, que responde `{"status":"ok"}` sin leer métricas del sistema. Configura ese endpoint como Healthcheck en Coolify (`http`, puerto `3012`, path `/health`).
 
 ## Roadmap y Próximos Pasos
 

@@ -1,50 +1,84 @@
 import { Server } from 'socket.io';
 import type { SystemMetrics } from '@vps-metrics/shared';
-import { getHardwareMetrics } from './services/hardware.service';
+import { getHardwareMetrics, primeHardwareSampler } from './services/hardware.service';
 import { AlertEngine } from './services/alert.engine';
 
-const INTERVAL_MS = 2000;
+const INTERVAL_MS = 5000;
 const SERVER_VERSION = Date.now().toString();
+const MAX_HISTORY = 12; // 12 points x 5 s = 60 s of chart history
 
 // State managers
 const alertEngine = new AlertEngine(100);
 const metricsHistory: SystemMetrics[] = [];
-const MAX_HISTORY = 30; // Keeps 1 minute of data if INTERVAL_MS = 2000
+
+let timer: NodeJS.Timeout | null = null;
+let starting = false;
+let collecting = false;
 
 export function getMetricsHistory() {
   return metricsHistory;
 }
 
-export function startMonitoring(io: Server) {
-  console.log('Started hardware monitoring loop...');
+async function collectMetrics(io: Server) {
+  if (collecting) return;
+  collecting = true;
 
-  const timer = setInterval(async () => {
-    try {
-      const rawMetrics = await getHardwareMetrics();
-      alertEngine.evaluate(rawMetrics);
+  try {
+    const rawMetrics = await getHardwareMetrics();
+    alertEngine.evaluate(rawMetrics);
 
-      const metrics: SystemMetrics = {
-        serverVersion: SERVER_VERSION,
-        timestamp: new Date().toISOString(),
-        ...rawMetrics,
-        alerts: alertEngine.getHistory(),
-      };
+    const metrics: SystemMetrics = {
+      serverVersion: SERVER_VERSION,
+      timestamp: new Date().toISOString(),
+      ...rawMetrics,
+      alerts: alertEngine.getHistory(),
+    };
 
-      // Update history buffer
-      metricsHistory.push(metrics);
-      if (metricsHistory.length > MAX_HISTORY) {
-        metricsHistory.shift();
-      }
-
-      // Emit to all connected clients
-      io.emit('metrics', metrics);
-    } catch (err) {
-      console.error('Error fetching metrics:', err);
+    // Update history buffer
+    metricsHistory.push(metrics);
+    if (metricsHistory.length > MAX_HISTORY) {
+      metricsHistory.shift();
     }
-  }, INTERVAL_MS);
 
-  return function stopMonitoring() {
-    clearInterval(timer);
-    console.log('Stopped hardware monitoring loop.');
-  };
+    // Emit only if there is still at least one connected client
+    if (io.engine.clientsCount > 0) {
+      io.emit('metrics', metrics);
+    }
+  } catch (err) {
+    console.error('Error fetching metrics:', err);
+  } finally {
+    collecting = false;
+  }
+}
+
+export async function startMonitoring(io: Server) {
+  if (timer || starting) return;
+  starting = true;
+
+  try {
+    console.log(`[Monitor] Starting hardware sampling every ${INTERVAL_MS} ms...`);
+    await primeHardwareSampler();
+
+    // A client may have connected and disconnected while priming.
+    if (io.engine.clientsCount === 0) {
+      console.log('[Monitor] No clients connected after sampler prime; not starting.');
+      return;
+    }
+
+    timer = setInterval(() => {
+      void collectMetrics(io);
+    }, INTERVAL_MS);
+  } catch (err) {
+    console.error('[Monitor] Failed to start hardware sampling:', err);
+  } finally {
+    starting = false;
+  }
+}
+
+export function stopMonitoring() {
+  if (!timer) return;
+
+  clearInterval(timer);
+  timer = null;
+  console.log('[Monitor] Stopped hardware sampling (no connected clients).');
 }
