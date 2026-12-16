@@ -63,7 +63,7 @@ const OverviewPanel = memo(function OverviewPanel({ metrics, history, onNavigate
 
   return (
     <div className="detail-view">
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1px', borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--panel-border)', border: '1px solid var(--panel-border)' }}>
+      <div className="overview-summary-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1px', borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--panel-border)', border: '1px solid var(--panel-border)' }}>
         <SummaryCard
           label="CPU" value={`${metrics.cpu.load.toFixed(1)}%`}
           sub={`${metrics.cpu.cores} cores · ${metrics.cpu.speed} GHz`}
@@ -95,13 +95,13 @@ const OverviewPanel = memo(function OverviewPanel({ metrics, history, onNavigate
       </div>
 
       {/* Mini charts 2×2 */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+      <div className="overview-mini-charts" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
         <CpuWidget cpu={metrics.cpu} history={history} />
         <RamWidget memory={metrics.memory} history={history} />
       </div>
 
       {/* Disk + Alerts row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+      <div className="overview-disk-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
         <DiskWidget disks={metrics.disks} diskIO={metrics.diskIO} />
         <AlertsWidget alerts={metrics.alerts} />
       </div>
@@ -169,7 +169,7 @@ export default function App() {
           )}
           {metrics && (
             <span className="mono text-muted" style={{ fontSize: '0.75rem' }}>
-              Container: {metrics.os.distro} {metrics.os.release}
+              Sistema: {metrics.os.distro} {metrics.os.release}
             </span>
           )}
           <div className={`status-badge ${connected ? '' : 'disconnected'}`}>

@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import type { SystemMetrics } from '@vps-metrics/shared';
 import { getHardwareMetrics, primeHardwareSampler } from './services/hardware.service';
 import { AlertEngine } from './services/alert.engine';
+import { notifyAlerts } from './services/notifier';
 
 const INTERVAL_MS = 5000;
 const SERVER_VERSION = Date.now().toString();
@@ -25,7 +26,8 @@ async function collectMetrics(io: Server) {
 
   try {
     const rawMetrics = await getHardwareMetrics();
-    alertEngine.evaluate(rawMetrics);
+    const newAlerts = alertEngine.evaluate(rawMetrics);
+    notifyAlerts(newAlerts);
 
     const metrics: SystemMetrics = {
       serverVersion: SERVER_VERSION,

@@ -9,6 +9,8 @@ Panel de monitoreo en tiempo real para servidores VPS. Recolecta métricas de CP
 - Historial en memoria de 60 segundos.
 - Comunicación exclusiva por WebSockets con keepalive configurado para proxies.
 - Endpoint ligero `GET /health`.
+- Autenticación opcional por contraseña (login por cookie firmada; protege web, API y Socket.IO).
+- Notificaciones de alertas por Telegram o webhook genérico (opcional, vía variables de entorno).
 - Panel Docker Projects opcional:
   - Agrupación por proyecto de Coolify, proyecto Compose o `Standalone`.
   - CPU, memoria, red, Disk I/O, estado y uptime por contenedor.

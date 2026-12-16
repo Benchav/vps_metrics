@@ -194,9 +194,9 @@ export default function SidebarNav({ metrics, history, selected, onSelect }: Pro
       </button>
 
       {/* OS info at bottom */}
-      <div style={{ marginTop: 'auto', padding: '0.75rem 1rem', borderTop: '1px solid var(--panel-border)' }}>
+      <div className="sidebar-os-info" style={{ marginTop: 'auto', padding: '0.75rem 1rem', borderTop: '1px solid var(--panel-border)' }}>
         <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>Container: {metrics.os.distro}</div>
+          <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.2rem' }}>Sistema: {metrics.os.distro}</div>
           <div>Platform: {metrics.os.platform}</div>
           <div>Host uptime: {formatUptime(metrics.os.uptime)}</div>
         </div>

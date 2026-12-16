@@ -207,13 +207,25 @@ function manufacturerFrom(vendor: string, brand: string): string {
   return vendor || 'Unknown';
 }
 
+// Some CPUs (e.g. "AMD Turion(tm) II Neo N40L ...") already include the
+// manufacturer in the model name. Avoid rendering "AMD AMD Turion...".
+function cleanBrand(manufacturer: string, brand: string): string {
+  const trimmed = brand.trim();
+  if (!manufacturer || manufacturer === 'Unknown') return trimmed || 'Unknown';
+  const escaped = manufacturer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stripped = trimmed.replace(new RegExp(`^${escaped}\\s+`, 'i'), '').trim();
+  return stripped || trimmed;
+}
+
 function cpuInfoFromOs(cpus: os.CpuInfo[]): CpuInfo {
   const speeds = cpus.map((cpu) => cpu.speed / 1000);
-  const brand = cpus[0]?.model ?? 'Unknown';
+  const rawBrand = cpus[0]?.model ?? 'Unknown';
+  const manufacturer = manufacturerFrom('', rawBrand);
+  const brand = cleanBrand(manufacturer, rawBrand);
   const speedMax = speeds.length ? Math.max(...speeds) : 0;
 
   return {
-    manufacturer: manufacturerFrom('', brand),
+    manufacturer,
     brand,
     cores: cpus.length,
     physicalCores: cpus.length,
@@ -258,13 +270,15 @@ async function getCpuInfo(): Promise<CpuInfo> {
 
   const first = processors[0] ?? new Map<string, string>();
   const vendor = first.get('vendor_id') ?? '';
-  const brand = first.get('model name') ?? first.get('Processor') ?? os.cpus()[0]?.model ?? 'Unknown';
+  const rawBrand = first.get('model name') ?? first.get('Processor') ?? os.cpus()[0]?.model ?? 'Unknown';
+  const manufacturer = manufacturerFrom(vendor, rawBrand);
+  const brand = cleanBrand(manufacturer, rawBrand);
   const osSpeed = (os.cpus()[0]?.speed ?? 0) / 1000;
   const speed = mhzValues.length ? sum(mhzValues) / mhzValues.length / 1000 : osSpeed;
   const speedMax = mhzValues.length ? Math.max(...mhzValues) / 1000 : speed;
 
   cpuInfoCache = {
-    manufacturer: manufacturerFrom(vendor, brand),
+    manufacturer,
     brand,
     cores,
     physicalCores: physicalKeys.size || cores,
